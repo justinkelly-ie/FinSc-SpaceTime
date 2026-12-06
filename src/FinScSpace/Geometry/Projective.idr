@@ -3,7 +3,8 @@ module FinScSpace.Geometry.Projective
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import FinScBox.HereditaryMSet
+import FinScBox.RecBox
+import FinScBox.SpreadPoly
 import FinScBox.QuadraticExchange
 import FinScSpace.Geometry.Affine
 
@@ -274,11 +275,11 @@ classifyPlaneOn (k0, k1) m =
 -- 4. GENERAL BIPARTITE GRADING, HEREDITARY HYPER-OPS & TRACE INVARIANTS
 --------------------------------------------------------------------------------
 
-||| Light-cone coordinate box `{ { [] : t + x } : 1, { [] : t - x } : 1 }` in `PureMultiset`.
+||| Light-cone coordinate box `{ { [] : t + x } : 1, { [] : t - x } : 1 }` in `(RecBox BoxInt)`.
 public export
-lightConeBoxHMSet : (t, x : BoxInt) -> PureMultiset
+lightConeBoxHMSet : (t, x : BoxInt) -> RecBox BoxInt
 lightConeBoxHMSet t x =
-  wrapBox (scalarKeyHMSet (t + x)) <+> wrapBox (scalarKeyHMSet (t - x))
+  wrapRecBox (scalarKeyRecBox (t + x)) <+> wrapRecBox (scalarKeyRecBox (t - x))
 
 ||| Scale-free projective signed trace invariant `sgn(tr) * tr^2 / (dim * tr(W * adj(W)))`
 ||| of any `dim`-dimensional nested `Box (Box BoxInt a) a` Wilson loop.
@@ -317,13 +318,13 @@ public export
       (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)) = True
 prfRedBoostFromPythTriple = Refl
 
-||| Coordinate-free `QTT 0` check on arbitrary `PureMultiset` (`BoxNat`-style keys) and `Fin 3` operators:
+||| Coordinate-free `QTT 0` check on arbitrary `(RecBox BoxInt)` (`BoxNat`-style keys) and `Fin 3` operators:
 ||| `detOn` multiplicativity, null-swap nilpotency `(S - J)^2 = 0` on any pair `(k0, k1)`, and 5-way causal classification.
 public export
 0 prfGeneralDetAndPlanarClassification :
-  (let k0 = the PureMultiset emptyHMSet
-       k1 = wrapBox k0
-       k2 = wrapBox k1
+  (let k0 = the (RecBox BoxInt) emptyRecBox
+       k1 = wrapRecBox k0
+       k2 = wrapRecBox k1
        ks = [k0, k1, k2]
        sK = setMirroredEdge id k0 k1 (MkBoxInt 1) BoxLeaf
        jK = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
@@ -347,15 +348,15 @@ public export
 prfGeneralDetAndPlanarClassification = Refl
 
 ||| Coordinate-free `Z_2` bipartite sectoring (`filterNestedBox` collapsing to `partitionDiagOffNested`
-||| on any 2-key chart), `scaleChildrenHMSet (-1)` child-exponent inversion, and `caretNestedHMSet` null/interior pairing.
+||| on any 2-key chart), `scaleChildrenRecBox (-1)` child-exponent inversion, and `caretNestedHMSet` null/interior pairing.
 public export
 checkGeneralZ2AndCaretLaw : Bool
 checkGeneralZ2AndCaretLaw =
-  let k0 = the PureMultiset emptyHMSet
-      k1 = wrapBox k0
-      k2 = wrapBox k1
-      k3 = wrapBox k2
-      isEven : PureMultiset -> Bool
+  let k0 = the (RecBox BoxInt) emptyRecBox
+      k1 = wrapRecBox k0
+      k2 = wrapRecBox k1
+      k3 = wrapRecBox k2
+      isEven : (RecBox BoxInt) -> Bool
       isEven k = (k == k0) || (k == k2)
       evenF = \r, c => isEven r == isEven c
       oddF  = \r, c => isEven r /= isEven c
@@ -376,18 +377,18 @@ checkGeneralZ2AndCaretLaw =
         let (dP, oP) = partitionDiagOffNested p2A
         in (dP == filterNestedBox evenF p2A) && (oP == filterNestedBox oddF p2A)
       x   = polyX
-      xIn = scaleChildrenHMSet (-1) x
-      sw  = wrapBox (scalarKeyHMSet 2) <+> wrapBox (scalarKeyHMSet (-3))
+      xIn = scaleChildrenRecBox (-1) x
+      sw  = wrapRecBox (scalarKeyRecBox 2) <+> wrapRecBox (scalarKeyRecBox (-3))
       lc0 = lightConeBoxHMSet 3 3
       lc1 = lightConeBoxHMSet 3 2
-      n0  = caretNestedHMSet lc0 lc0
-      n1  = caretNestedHMSet lc1 lc1
+      n0  = caretNestedRecBox lc0 lc0
+      n1  = caretNestedRecBox lc1 lc1
   in eeOk && ooOk && eoOk && oeOk && twoKeyCollapse &&
      (x * xIn == 1) &&
-     (scaleChildrenHMSet (-1) (scaleChildrenHMSet (-1) sw) == sw) &&
-     (fst n0 /= emptyHMSet) &&
-     (fst n1 == emptyHMSet) &&
-     (snd n1 == caretHMSet lc1 lc1)
+     (scaleChildrenRecBox (-1) (scaleChildrenRecBox (-1) sw) == sw) &&
+     (fst n0 /= emptyRecBox) &&
+     (fst n1 == emptyRecBox) &&
+     (snd n1 == caretRecBox lc1 lc1)
 
 public export
 0 prfGeneralZ2AndCaretLaw : FinScSpace.Geometry.Projective.checkGeneralZ2AndCaretLaw = True

@@ -3,7 +3,8 @@ module FinScSpace.Dynamics.Evolution
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import FinScBox.HereditaryMSet
+import FinScBox.RecBox
+import FinScBox.TimeStream
 import FinScBox.Views
 import FinScBox.QuadraticExchange
 import FinScBox.BlackRedZoom
@@ -384,7 +385,7 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
     sweepCheckerboard :
       {0 acc : Type} ->
       AxisBasis k ->
-      Box BoxInt PureMultiset ->
+      Box BoxInt (RecBox BoxInt) ->
       (getPol : acc -> Box (Box BoxInt k) k) ->
       (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
       acc ->
@@ -448,9 +449,9 @@ injectRelicBond : GroupCoord k => AxisBasis k -> EvolutionState k -> Configurati
 injectRelicBond ax u k amp =
   let (posA, posB) =
         case unpackEdgeKey k of
-          Just (a, b) => (ax.fromSiteMSet a, ax.fromSiteMSet b)
+          Just (a, b) => (ax.fromSiteRecBox a, ax.fromSiteRecBox b)
           Nothing     =>
-            let s = ax.fromSiteMSet (projectToSiteMSet k)
+            let s = ax.fromSiteRecBox (projectToSiteRecBox k)
             in (s, combine s (ax.axisStep (axisAtom 0)))
   in u <+> singletonBox PolChan (setMirroredEdge negWeight posA posB amp BoxLeaf)
 
@@ -468,11 +469,11 @@ stepCoupledSourceFlow :
 stepCoupledSourceFlow ax params qAmp (u, eSrc) =
   let (uIn, nextSrc) =
         case viewAsAntiBox eSrc of
-          EmptyVacuum       => (u, emptyHMSet)
+          EmptyVacuum       => (u, emptyRecBox)
           PopBlackBox k rst => (injectRelicBond ax u k qAmp, rst)
           PopRedBox   k rst => (injectRelicBond ax u k (negate qAmp), rst)
       (uNext, (yStep, sStep)) = stepDynamicsWith ax params uIn
-  in if yStep == 0 && sStep == 0 && nextSrc == emptyHMSet
+  in if yStep == 0 && sStep == 0 && nextSrc == emptyRecBox
        then (StreamDone, 0, 0)
        else (StreamYield (uNext, nextSrc), max 1 yStep, sStep)
 

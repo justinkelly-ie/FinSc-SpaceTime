@@ -3,7 +3,7 @@ module FinScSpace.Geometry.Affine
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import FinScBox.HereditaryMSet
+import FinScBox.RecBox
 
 %default total
 
@@ -11,25 +11,25 @@ import FinScBox.HereditaryMSet
 -- 1. TIMELESS CONFIGURATION, EMERGENT AXIS ATOMS & DIRECTED EDGE KEYS
 --------------------------------------------------------------------------------
 
-||| Timeless snapshot of a spatial multiset configuration (`PureMultiset`).
+||| Timeless snapshot of a spatial multiset configuration (`(RecBox BoxInt)`).
 public export
 Configuration : Type
-Configuration = PureMultiset
+Configuration = (RecBox BoxInt)
 
 ||| Canonical positive scalar axis atom `{ [] : i + 1 }` (`0 -> X`, `1 -> Y`, `2 -> Z`, ...).
 public export
-axisAtom : Nat -> PureMultiset
-axisAtom i = scalarKeyHMSet (cast (S i))
+axisAtom : Nat -> RecBox BoxInt
+axisAtom i = scalarKeyRecBox (cast (S i))
 
 ||| If `k` is a positive scalar axis atom `{ [] : i }` (`i >= 1`), returns `Just i`.
 public export
-axisAtomIndex : PureMultiset -> Maybe Nat
+axisAtomIndex : (RecBox BoxInt) -> Maybe Nat
 axisAtomIndex m = do
-  w <- extractScalarKeyHMSet m
+  w <- extractScalarKeyRecBox m
   if w > 0 then Just (boxToNat w) else Nothing
 
 public export
-atomToFin : {n : Nat} -> PureMultiset -> Maybe (Fin n)
+atomToFin : {n : Nat} -> (RecBox BoxInt) -> Maybe (Fin n)
 atomToFin k =
   case axisAtomIndex k of
     Just i  => natToFin (minus i 1) n
@@ -37,7 +37,7 @@ atomToFin k =
 
 ||| True iff `k` is an emergent positive scalar axis atom `{ [] : i }` (`i >= 1`).
 public export
-isAxisAtom : PureMultiset -> Bool
+isAxisAtom : (RecBox BoxInt) -> Bool
 isAxisAtom k =
   case axisAtomIndex k of
     Just _  => True
@@ -45,71 +45,71 @@ isAxisAtom k =
 
 ||| True iff every key in `m` is an emergent spatial axis atom `{ [] : i }` (`i >= 1`, including `[]` at the origin).
 public export
-isSiteKey : PureMultiset -> Bool
-isSiteKey = allHMSet (\k, _ => isAxisAtom k)
+isSiteKey : (RecBox BoxInt) -> Bool
+isSiteKey = allRecBox (\k, _ => isAxisAtom k)
 
 ||| Projects any `Configuration` onto its spatial axis-atom components (`isSiteKey`-preserving, signed, ND).
 public export
-projectToSiteMSet : Configuration -> Configuration
-projectToSiteMSet = filterHMSet isAxisAtom
+projectToSiteRecBox : Configuration -> Configuration
+projectToSiteRecBox = filterRecBox isAxisAtom
 
-||| Pure directed-edge key `{ wrapBox posA : +1, wrapBox posB : -1 }` inside `PureMultiset`
+||| Pure directed-edge key `{ wrapRecBox posA : +1, wrapRecBox posB : -1 }` inside `(RecBox BoxInt)`
 ||| (annihilating to `[]` via `[] = +[] - []` when `posA == posB`).
 public export
-mkEdgeKey : (posA, posB : PureMultiset) -> PureMultiset
-mkEdgeKey posA posB = balancedDipoleHMSet (wrapBox posA) (wrapBox posB)
+mkEdgeKey : (posA, posB : (RecBox BoxInt)) -> RecBox BoxInt
+mkEdgeKey posA posB = balancedDipoleRecBox (wrapRecBox posA) (wrapRecBox posB)
 
 ||| Decoder for pure directed-edge keys `mkEdgeKey posA posB` in O(1) outer dispatch.
 public export
-unpackEdgeKey : PureMultiset -> Maybe (PureMultiset, PureMultiset)
+unpackEdgeKey : (RecBox BoxInt) -> Maybe ((RecBox BoxInt), (RecBox BoxInt))
 unpackEdgeKey m = do
   (a, d) <- extractSignedPair (MkBoxInt 1) (MkBoxInt (-1)) (MkBoxInt 1) (MkBoxInt 1) m
   if isSiteKey a && isSiteKey d && a /= d then Just (a, d) else Nothing
 
 --------------------------------------------------------------------------------
--- 2. SPARSE COORDINATE BASES (`Space n` & `PureMultiset`)
+-- 2. SPARSE COORDINATE BASES (`Space n` & `(RecBox BoxInt)`)
 --------------------------------------------------------------------------------
 
-||| Pure multiset spatial basis shared across `GroupCoord k` coordinates (`Space n` and `PureMultiset`).
+||| Pure multiset spatial basis shared across `GroupCoord k` coordinates (`Space n` and `(RecBox BoxInt)`).
 public export
 record AxisBasis (k : Type) where
   constructor MkAxisBasis
-  baseAxes          : Box BoxInt PureMultiset
+  baseAxes          : Box BoxInt (RecBox BoxInt)
   allowEmergentAxes : Bool
-  axisStep          : PureMultiset -> k
-  isOddAxis         : PureMultiset -> k -> Bool
-  toSiteMSet        : k -> PureMultiset
-  fromSiteMSet      : PureMultiset -> k
+  axisStep          : (RecBox BoxInt) -> k
+  isOddAxis         : (RecBox BoxInt) -> k -> Bool
+  toSiteRecBox        : k -> RecBox BoxInt
+  fromSiteRecBox      : (RecBox BoxInt) -> k
   unitAxes          : Box BoxInt k
 
 public export
-mkPureCoord : {n : Nat} -> Space n -> Configuration
-mkPureCoord =
-  foldSpaceWithFin (\i, c, acc => acc <+> scaleM (signedToBoxInt c) (wrapBox (axisAtom (finToNat i)))) emptyHMSet
+mkRecBoxCoord : {n : Nat} -> Space n -> Configuration
+mkRecBoxCoord =
+  foldSpaceWithFin (\i, c, acc => acc <+> scaleM (signedToBoxInt c) (wrapRecBox (axisAtom (finToNat i)))) emptyRecBox
 
 public export
-coordAlong : AxisBasis k -> PureMultiset -> k -> BoxInt
-coordAlong ax axKey pos = lookupKeyHMSet axKey (ax.toSiteMSet pos)
+coordAlong : AxisBasis k -> (RecBox BoxInt) -> k -> BoxInt
+coordAlong ax axKey pos = lookupRecBox axKey (ax.toSiteRecBox pos)
 
 public export
 mkCoord : {n : Nat} -> AxisBasis k -> Space n -> k
-mkCoord ax = ax.fromSiteMSet . mkPureCoord
+mkCoord ax = ax.fromSiteRecBox . mkRecBoxCoord
 
 public export
-siteAxisAtoms : PureMultiset -> Box BoxInt PureMultiset
-siteAxisAtoms = foldHMSet (\k, _, acc => if isAxisAtom k then setBox k (MkBoxInt 1) acc else acc) BoxLeaf
+siteAxisAtoms : (RecBox BoxInt) -> Box BoxInt (RecBox BoxInt)
+siteAxisAtoms = foldRecBox (\k, _, acc => if isAxisAtom k then setBox k (MkBoxInt 1) acc else acc) BoxLeaf
 
 ||| Unions `ax.baseAxes` with all emergent positive axis atoms `{ [] : i }` present in `pol`.
 public export
-activeAxisAtomsOf : AxisBasis k -> Box (Box BoxInt k) k -> Box BoxInt PureMultiset
+activeAxisAtomsOf : AxisBasis k -> Box (Box BoxInt k) k -> Box BoxInt (RecBox BoxInt)
 activeAxisAtomsOf ax pol =
   if not ax.allowEmergentAxes
     then ax.baseAxes
     else supportBox (ax.baseAxes <+>
-                     foldMapNestedBox (\a, b, _ => siteAxisAtoms (ax.toSiteMSet a) <+> siteAxisAtoms (ax.toSiteMSet b)) pol)
+                     foldMapNestedBox (\a, b, _ => siteAxisAtoms (ax.toSiteRecBox a) <+> siteAxisAtoms (ax.toSiteRecBox b)) pol)
 
 public export
-activeUnitAxesFromAtoms : GroupCoord k => AxisBasis k -> Box BoxInt PureMultiset -> Box BoxInt k
+activeUnitAxesFromAtoms : GroupCoord k => AxisBasis k -> Box BoxInt (RecBox BoxInt) -> Box BoxInt k
 activeUnitAxesFromAtoms ax atoms =
   if not ax.allowEmergentAxes || atoms == ax.baseAxes
     then ax.unitAxes
@@ -127,17 +127,17 @@ public export
 mkAxisBasis :
   GroupCoord k =>
   (allowEmergent : Bool) ->
-  (axes          : Box BoxInt PureMultiset) ->
-  (stepFn        : PureMultiset -> k) ->
-  (oddFn         : PureMultiset -> k -> Bool) ->
-  (toMSet        : k -> PureMultiset) ->
-  (fromMSet      : PureMultiset -> k) ->
+  (axes          : Box BoxInt (RecBox BoxInt)) ->
+  (stepFn        : (RecBox BoxInt) -> k) ->
+  (oddFn         : (RecBox BoxInt) -> k -> Bool) ->
+  (toMSet        : k -> (RecBox BoxInt)) ->
+  (fromMSet      : (RecBox BoxInt) -> k) ->
   AxisBasis k
 mkAxisBasis allowEmergent axes stepFn oddFn toMSet fromMSet =
   MkAxisBasis axes allowEmergent stepFn oddFn toMSet fromMSet (unitStencilBox stepFn axes)
 
 public export
-baseAxesN : Nat -> Box BoxInt PureMultiset
+baseAxesN : Nat -> Box BoxInt (RecBox BoxInt)
 baseAxesN Z     = BoxLeaf
 baseAxesN (S k) = setBox (axisAtom k) (MkBoxInt 1) (baseAxesN k)
 
@@ -150,19 +150,19 @@ spaceBasis {n} =
     (baseAxesN n)
     (\axKey => maybe (zeroSpace n) unitSpace (atomToFin axKey))
     (\axKey, pos => maybe False (\i => isOddSigned (indexSpace i pos)) (atomToFin axKey))
-    mkPureCoord
-    (\m => tabulateSpace (\i => cast (lookupKeyHMSet (axisAtom (finToNat i)) m)))
+    mkRecBoxCoord
+    (\m => tabulateSpace (\i => cast (lookupRecBox (axisAtom (finToNat i)) m)))
 
 public export
-pureMSetBasis : Nat -> AxisBasis PureMultiset
-pureMSetBasis dim =
+recBoxBasis : Nat -> AxisBasis (RecBox BoxInt)
+recBoxBasis dim =
   mkAxisBasis
     True
     (baseAxesN dim)
-    wrapBox
-    (\axKey, pos => isOddBox (lookupKeyHMSet axKey pos))
+    wrapRecBox
+    (\axKey, pos => isOddBox (lookupRecBox axKey pos))
     id
-    projectToSiteMSet
+    projectToSiteRecBox
 
 --------------------------------------------------------------------------------
 -- 3. AFFINE DISPLACEMENTS, SYMMETRIC METRIC MAXELS & CHROMOGEOMETRY
@@ -274,14 +274,14 @@ prfAntisymSingleEdge = Refl
 
 public export
 0 prfPureStepShift :
-  FinScSpace.Geometry.Affine.mkPureCoord [-8, 7, -3] + wrapBox (FinScSpace.Geometry.Affine.axisAtom 0)
-  = FinScSpace.Geometry.Affine.mkPureCoord [-7, 7, -3]
+  FinScSpace.Geometry.Affine.mkRecBoxCoord [-8, 7, -3] + wrapRecBox (FinScSpace.Geometry.Affine.axisAtom 0)
+  = FinScSpace.Geometry.Affine.mkRecBoxCoord [-7, 7, -3]
 prfPureStepShift = Refl
 
 public export
 0 prfEdgeKeyRoundTrip :
-  (let pA = mkPureCoord [-2, 5, 1]
-       pB = mkPureCoord [-1, 5, 1]
+  (let pA = mkRecBoxCoord [-2, 5, 1]
+       pB = mkRecBoxCoord [-1, 5, 1]
        k  = mkEdgeKey pA pB
    in case unpackEdgeKey k of
         Just (a, b) => (a == pA) && (b == pB)
