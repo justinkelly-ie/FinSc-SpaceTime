@@ -97,10 +97,6 @@ packNestedEntries symOnly =
     emptyHMSet
 
 public export
-packSymBoxToHMSet : Box (Box BoxInt PureMultiset) PureMultiset -> Configuration
-packSymBoxToHMSet = packNestedEntries True
-
-public export
 unpackHMSetToSymBox : Configuration -> Box (Box BoxInt PureMultiset) PureMultiset
 unpackHMSetToSymBox =
   foldHMSet
@@ -112,35 +108,21 @@ unpackHMSetToSymBox =
                 Nothing     => acc)
     BoxLeaf
 
-public export
-packSymDipole :
-  (Configuration -> Configuration) ->
-  Box (Box BoxInt PureMultiset) PureMultiset ->
-  Configuration ->
-  Configuration
-packSymDipole mkKey nestedM acc =
-  let m = packSymBoxToHMSet nestedM
-  in if m == emptyHMSet
-       then acc
-       else acc <+> balancedDipoleHMSet (mkKey m) (mkKey (-m))
-
-public export
-hasSignedUnitPartner : (oppK : Configuration) -> (mult : BoxInt) -> Configuration -> Bool
-hasSignedUnitPartner oppK mult root =
-  (mult == MkBoxInt 1 || mult == MkBoxInt (-1)) &&
-  hasBalancedPartner oppK mult root
-
 ||| Packs `EvolutionState PureMultiset` cleanly into ONE zero-sum `Configuration` root
 ||| with ZERO synthetic tags and `O(1)` zero-copy sealing across `StateChannel`.
 public export
 packEvolutionStateToRoot : Configuration -> EvolutionState PureMultiset -> Configuration
-packEvolutionStateToRoot kept st =
+packEvolutionStateToRoot kept =
   foldBox
     (\chan, m, acc =>
        case symChannelWrapSign chan of
-         Just w  => packSymDipole (mkSignedWrapKey w) m acc
+         Just w  =>
+           let packed = packNestedEntries True m
+           in if isEmptyHMSet packed
+                then acc
+                else acc <+> balancedDipoleHMSet (mkSignedWrapKey w packed) (mkSignedWrapKey w (-packed))
          Nothing => acc <+> packNestedEntries False m)
-    kept st
+    kept
 
 ||| Direct single-pass decoder from `root : Configuration` to `(keptNonField, EvolutionState PureMultiset)`
 ||| updating only the single target channel per entry (zero per-entry `EvolutionState` / `unionBox` overhead).
@@ -186,7 +168,8 @@ verifyRootBalancedDipoles root =
                   case unpackSignedWrapEntry entry of
                     Just (symM, w) =>
                       if w == MkBoxInt 1 || w == MkBoxInt (-1)
-                        then hasSignedUnitPartner (mkSignedWrapKey w (-symM)) mult root
+                        then (mult == MkBoxInt 1 || mult == MkBoxInt (-1)) &&
+                             hasBalancedPartner (mkSignedWrapKey w (-symM)) mult root
                         else True
                     Nothing => True)
            root

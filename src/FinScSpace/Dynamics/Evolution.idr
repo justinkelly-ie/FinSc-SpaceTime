@@ -262,27 +262,6 @@ activeQuadranceSource True  linkCoup pol =
       linkSrc         = if linkCoup <= 0 then BoxLeaf else scaleM linkCoup fluxSq
   in siteSrc <+> linkSrc
 
-||| Causal 1-hop retarded interaction-load step across arbitrary-dimension `unitSt` (`c = 1`).
-public export
-stepCausalLoadBox :
-  GroupCoord k =>
-  (unitSt : Box BoxInt k) ->
-  (lagDiv, loadCutDiv, decayNum, decayDen : BoxInt) ->
-  (actSrcM : Box (Box BoxInt k) k) ->
-  (oldLoad : Box (Box BoxInt k) k) ->
-  Box (Box BoxInt k) k
-stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
-  if lagDiv <= 0
-    then BoxLeaf
-    else
-      let rawMin  = tdivPosBox lagDiv loadCutDiv
-          minCut  = if rawMin < 1 then 1 else rawMin
-          decayed = if isZero oldLoad || decayDen <= 0 || boxIsZero decayNum
-                      then BoxLeaf
-                      else mulDivPruneNested decayNum decayDen minCut
-                             (shiftConvolveNested oldLoad unitSt)
-      in decayed <+> pruneMinNested minCut actSrcM
-
 ||| Canonical start vertex `s` when `(a, b)` spans an undirected step along `stepDir`.
 public export
 canonLinkStart : GroupCoord k => k -> k -> k -> Maybe k
@@ -291,79 +270,10 @@ canonLinkStart stepDir a b =
   else if a == combine b stepDir then Just b
   else Nothing
 
-||| Collects strictly active canonical links `(s, s + stepDir)` touching non-zero sites or edges of `pol`.
-public export
-collectAxisLinks : GroupCoord k => k -> Box (Box BoxInt k) k -> Box BoxInt k
-collectAxisLinks stepDir pol =
-  supportBox $
-    foldMapNestedBox
-      (\a, b, _ =>
-         if a == b
-           then singletonBox a (MkBoxInt 1) <+> singletonBox (coordSub a stepDir) (MkBoxInt 1)
-           else maybe BoxLeaf (\s => singletonBox s (MkBoxInt 1)) (canonLinkStart stepDir a b))
-      pol
-
-public export
-applyLinkExchangeTriple :
-  Ord k =>
-  QuadraticTriple ->
-  (posA, posB : k) ->
-  (pA, pB, uOld : BoxInt) ->
-  Box (Box BoxInt k) k ->
-  Box (Box BoxInt k) k
-applyLinkExchangeTriple qt posA posB pA pB uOld pol =
-  let res = exchangeQuadraticTriple qt pA pB uOld
-      w1  = if res.valA /= pA then setNestedBox posA posA res.valA pol else pol
-      w2  = if res.valB /= pB then setNestedBox posB posB res.valB w1  else w1
-  in if res.valU /= uOld then setMirroredEdge negWeight posA posB res.valU w2 else w2
-
 public export
 linkLoadSum : Ord k => Box (Box BoxInt k) k -> k -> k -> BoxInt
 linkLoadSum loadM posA posB =
   lookupNestedBox posA posA loadM + lookupNestedBox posB posB loadM + lookupNestedBox posA posB loadM
-
-public export
-sweepAxisPass :
-  GroupCoord k =>
-  (stepDir : k) ->
-  (linksBox : Box BoxInt k) ->
-  (getPol : acc -> Box (Box BoxInt k) k) ->
-  (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
-  acc ->
-  acc
-sweepAxisPass stepDir linksBox getPol onLink initAcc =
-  foldBox (\posA, _, acc =>
-             let posB = combine posA stepDir
-                 pol  = getPol acc
-                 pA   = lookupNestedBox posA posA pol
-                 pB   = lookupNestedBox posB posB pol
-                 uOld = lookupNestedBox posA posB pol
-             in if pA == pB && boxIsZero uOld
-                  then acc
-                  else onLink posA posB pA pB uOld acc)
-          initAcc
-          linksBox
-
-||| Arbitrary-dimension checkerboard link sweep folding directly over `axesBox : Box BoxInt PureMultiset`.
-public export
-sweepCheckerboard :
-  GroupCoord k =>
-  AxisBasis k ->
-  Box BoxInt PureMultiset ->
-  (getPol : acc -> Box (Box BoxInt k) k) ->
-  (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
-  acc ->
-  acc
-sweepCheckerboard ax axesBox getPol onLink acc0 =
-  foldBox (\axKey, _, acc =>
-             let stepDir              = ax.axisStep axKey
-                 isOddFn              = ax.isOddAxis axKey
-                 links                = collectAxisLinks stepDir (getPol acc)
-                 (oddLinks, evenLinks) = partitionBox isOddFn links
-                 accE                 = sweepAxisPass stepDir evenLinks getPol onLink acc
-             in sweepAxisPass stepDir oddLinks getPol onLink accE)
-          acc0
-          axesBox
 
 ||| Blind local `StreamSkip`/`StreamYield` evolution stepper parameterized by `(outerPasses, innerTicks)`.
 public export
@@ -409,6 +319,86 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
                  in (pol1, thr1, yA + yCnt, sA + sCnt))
       in case iterateN outerPasses onePass (pol0, thr0, 0, 0) of
            (polF, thrF, yF, sF) => (mkEvolutionState polF newLoad thrF, (yF, sF))
+  where
+    stepCausalLoadBox :
+      (unitSt : Box BoxInt k) ->
+      (lagDiv, loadCutDiv, decayNum, decayDen : BoxInt) ->
+      (actSrcM : Box (Box BoxInt k) k) ->
+      (oldLoad : Box (Box BoxInt k) k) ->
+      Box (Box BoxInt k) k
+    stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
+      if lagDiv <= 0
+        then BoxLeaf
+        else
+          let rawMin  = tdivPosBox lagDiv loadCutDiv
+              minCut  = if rawMin < 1 then 1 else rawMin
+              decayed = if isZero oldLoad || decayDen <= 0 || boxIsZero decayNum
+                          then BoxLeaf
+                          else mulDivPruneNested decayNum decayDen minCut
+                                 (shiftConvolveNested oldLoad unitSt)
+          in decayed <+> pruneMinNested minCut actSrcM
+
+    collectAxisLinks : k -> Box (Box BoxInt k) k -> Box BoxInt k
+    collectAxisLinks stepDir pol =
+      supportBox $
+        foldMapNestedBox
+          (\a, b, _ =>
+             if a == b
+               then singletonBox a (MkBoxInt 1) <+> singletonBox (coordSub a stepDir) (MkBoxInt 1)
+               else maybe BoxLeaf (\s => singletonBox s (MkBoxInt 1)) (canonLinkStart stepDir a b))
+          pol
+
+    applyLinkExchangeTriple :
+      QuadraticTriple ->
+      (posA, posB : k) ->
+      (pA, pB, uOld : BoxInt) ->
+      Box (Box BoxInt k) k ->
+      Box (Box BoxInt k) k
+    applyLinkExchangeTriple qt posA posB pA pB uOld pol =
+      let res = exchangeQuadraticTriple qt pA pB uOld
+          w1  = if res.valA /= pA then setNestedBox posA posA res.valA pol else pol
+          w2  = if res.valB /= pB then setNestedBox posB posB res.valB w1  else w1
+      in if res.valU /= uOld then setMirroredEdge negWeight posA posB res.valU w2 else w2
+
+    sweepAxisPass :
+      {0 acc : Type} ->
+      (stepDir : k) ->
+      (linksBox : Box BoxInt k) ->
+      (getPol : acc -> Box (Box BoxInt k) k) ->
+      (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
+      acc ->
+      acc
+    sweepAxisPass stepDir linksBox getPol onLink initAcc =
+      foldBox (\posA, _, acc =>
+                 let posB = combine posA stepDir
+                     pol  = getPol acc
+                     pA   = lookupNestedBox posA posA pol
+                     pB   = lookupNestedBox posB posB pol
+                     uOld = lookupNestedBox posA posB pol
+                 in if pA == pB && boxIsZero uOld
+                      then acc
+                      else onLink posA posB pA pB uOld acc)
+              initAcc
+              linksBox
+
+    sweepCheckerboard :
+      {0 acc : Type} ->
+      AxisBasis k ->
+      Box BoxInt PureMultiset ->
+      (getPol : acc -> Box (Box BoxInt k) k) ->
+      (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
+      acc ->
+      acc
+    sweepCheckerboard ax axesBox getPol onLink acc0 =
+      foldBox (\axKey, _, acc =>
+                 let stepDir              = ax.axisStep axKey
+                     isOddFn              = ax.isOddAxis axKey
+                     links                = collectAxisLinks stepDir (getPol acc)
+                     (oddLinks, evenLinks) = partitionBox isOddFn links
+                     accE                 = sweepAxisPass stepDir evenLinks getPol onLink acc
+                 in sweepAxisPass stepDir oddLinks getPol onLink accE)
+              acc0
+              axesBox
 
 ||| Evaluates one blind evolution step under explicit `DynamicsParams`.
 public export
