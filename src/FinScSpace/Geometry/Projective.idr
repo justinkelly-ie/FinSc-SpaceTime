@@ -260,13 +260,15 @@ Show CausalLorentzType where
 public export
 classifyPlaneOn : Ord k => (k, k) -> Box (Box BoxInt k) k -> CausalLorentzType
 classifyPlaneOn (k0, k1) m =
-  let dt = detOn [k0, k1] m
-      tr = lookupNestedBox k0 k0 m + lookupNestedBox k1 k1 m
-  in if boxIsZero dt then SingularNullRotor
-     else if boxIsZero tr then InvolutionHalfTurn
-     else if 4 * dt > tr * tr then EllipticSpatialRotation
-     else if 4 * dt < tr * tr then HyperbolicLorentzBoost
-     else ParabolicNullRotation
+  if k0 == k1 then SingularNullRotor
+  else
+    let dt = detOn (setBox k0 OneBit (singletonBox k1 OneBit)) m
+        tr = lookupNestedBox k0 k0 m + lookupNestedBox k1 k1 m
+    in if boxIsZero dt then SingularNullRotor
+       else if boxIsZero tr then InvolutionHalfTurn
+       else if 4 * dt > tr * tr then EllipticSpatialRotation
+       else if 4 * dt < tr * tr then HyperbolicLorentzBoost
+       else ParabolicNullRotation
 
 --------------------------------------------------------------------------------
 -- 4. GENERAL BIPARTITE GRADING, HEREDITARY HYPER-OPS & TRACE INVARIANTS
@@ -322,7 +324,7 @@ public export
   (let k0 = the (RecBox BoxInt) emptyRecBox
        k1 = wrapRecBox k0
        k2 = wrapRecBox k1
-       ks = [k0, k1, k2]
+       ks = setBox k0 OneBit (setBox k1 OneBit (singletonBox k2 OneBit))
        sK = setMirroredEdge id k0 k1 (MkBoxInt 1) BoxLeaf
        jK = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
        nilK = subM sK jK
