@@ -1,9 +1,9 @@
 [package]
-name = "FinSc-Space"
+name = "finsc-space"
 version = "0.2.0"
-ipkg = "FinSc-Space.ipkg"
+ipkg = "finsc-space.ipkg"
 
-[custom.all.FinSc-Box]
+[custom.all.finsc-box]
 type = "local"
 path = "../FinSc-Box"
-ipkg = "FinSc-Box.ipkg"
+ipkg = "finsc-box.ipkg"

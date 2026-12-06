@@ -1,3 +1,7 @@
+---
+title: FinSc-Space README
+---
+
 # FinSc-Space
 
 **Layer 2 observer-free geometry and blind local evolution over [`FinSc-Box`](https://github.com/justinkelly-ie/FinSc-Box).**
@@ -28,8 +32,8 @@ Finite-Science (Layer 4: Multi-observer lab & audit suite)
 ## Building & Installing
 
 ```bash
-cd FinSc-Box && idris2 --build FinSc-Box.ipkg && idris2 --install FinSc-Box.ipkg
-cd ../FinSc-Space && idris2 --build FinSc-Space.ipkg && idris2 --install FinSc-Space.ipkg
+cd FinSc-Box && idris2 --build finsc-box.ipkg && idris2 --install finsc-box.ipkg
+cd ../FinSc-Space && idris2 --build finsc-space.ipkg && idris2 --install finsc-space.ipkg
 ```
 
 ## License
