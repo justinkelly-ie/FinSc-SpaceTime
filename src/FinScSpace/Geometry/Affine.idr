@@ -46,12 +46,12 @@ isAxisAtom k =
 ||| True iff every key in `m` is an emergent spatial axis atom `{ [] : i }` (`i >= 1`, including `[]` at the origin).
 public export
 isSiteKey : PureMultiset -> Bool
-isSiteKey (MkHMSet b) = allBox (\k, _ => isAxisAtom k) b
+isSiteKey = allHMSet (\k, _ => isAxisAtom k)
 
 ||| Projects any `Configuration` onto its spatial axis-atom components (`isSiteKey`-preserving, signed, ND).
 public export
 projectToSiteMSet : Configuration -> Configuration
-projectToSiteMSet (MkHMSet b) = MkHMSet (filterBox isAxisAtom b)
+projectToSiteMSet = filterHMSet isAxisAtom
 
 ||| Pure directed-edge key `{ wrapBox posA : +1, wrapBox posB : -1 }` inside `PureMultiset`
 ||| (annihilating to `[]` via `[] = +[] - []` when `posA == posB`).
@@ -97,7 +97,7 @@ mkCoord ax = ax.fromSiteMSet . mkPureCoord
 
 public export
 siteAxisAtoms : PureMultiset -> Box BoxInt PureMultiset
-siteAxisAtoms m = let MkHMSet b = projectToSiteMSet m in supportBox b
+siteAxisAtoms = foldHMSet (\k, _, acc => if isAxisAtom k then setBox k (MkBoxInt 1) acc else acc) BoxLeaf
 
 ||| Unions `ax.baseAxes` with all emergent positive axis atoms `{ [] : i }` present in `pol`.
 public export

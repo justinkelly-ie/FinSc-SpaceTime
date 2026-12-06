@@ -170,6 +170,11 @@ public export
 stateFluxNet : Ord k => EvolutionState k -> BoxInt
 stateFluxNet st = totalMassBox (contractRNested (offDiagNested (polarityBox st)))
 
+||| Total global signed sum `statePolarityNet st + stateFluxNet st` of an `EvolutionState k`.
+public export
+stateNetSum : Ord k => EvolutionState k -> BoxInt
+stateNetSum st = statePolarityNet st + stateFluxNet st
+
 public export
 stateFluxAntisym : Ord k => EvolutionState k -> Bool
 stateFluxAntisym st = isAntisymNested (offDiagNested (polarityBox st))

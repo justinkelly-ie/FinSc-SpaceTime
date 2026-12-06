@@ -5,6 +5,7 @@ import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
 import FinScBox.HereditaryMSet
+import FinScBox.Views
 import FinScBox.Lenses
 import FinScBox.BlackRedZoom
 import FinScSpace.Dynamics.Evolution
@@ -63,23 +64,22 @@ unpackLocalizedKey = extractSignedPair (MkBoxInt 1) (MkBoxInt 2) (MkBoxInt 1) (M
 ||| (respecting multiplicity weights `w` so opposing entries obey `[] = +[] - []`).
 public export
 lookupLocalizedAt : (targetPos : Configuration) -> Configuration -> Configuration
-lookupLocalizedAt targetPos (MkHMSet b) =
-  foldMapBox {m = Configuration}
+lookupLocalizedAt targetPos =
+  foldMapHMSet
     (\entry, w =>
        case unpackLocalizedKey entry of
          Just (posM, pay) => if posM == targetPos then scaleM w pay else emptyHMSet
          Nothing          => emptyHMSet)
-    b
 
 --------------------------------------------------------------------------------
 -- 2. ZERO-TAG ZERO-COPY HEREDITARY ROOT CODEC (`EvolutionState <-> Configuration`)
 --------------------------------------------------------------------------------
 
 public export
-hasBalancedPartner : (oppK : Configuration) -> (mult : BoxInt) -> Box BoxInt Configuration -> Bool
-hasBalancedPartner oppK mult rootBox =
+hasBalancedPartner : (oppK : Configuration) -> (mult : BoxInt) -> Configuration -> Bool
+hasBalancedPartner oppK mult root =
   let expOpp = negWeight mult
-  in not (boxIsZero expOpp) && lookupBox oppK rootBox == expOpp
+  in not (boxIsZero expOpp) && lookupKeyHMSet oppK root == expOpp
 
 ||| Packs diagonal sites (`a == b -> a`) and off-diagonal edges (`mkEdgeKey a b`),
 ||| optionally keeping only upper-triangle `a < b` when packing symmetric load/throttle channels.
@@ -87,31 +87,23 @@ public export
 packNestedEntries :
   (symOnly : Bool) ->
   Box (Box BoxInt PureMultiset) PureMultiset ->
-  Box BoxInt Configuration
+  Configuration
 packNestedEntries symOnly =
   foldNestedBox
     (\a, b, w, acc =>
-       if a == b then setBox a w acc
-       else if not symOnly || a < b then setBox (mkEdgeKey a b) w acc
+       if a == b then setHMSet a w acc
+       else if not symOnly || a < b then setHMSet (mkEdgeKey a b) w acc
        else acc)
-    BoxLeaf
-
-||| Packs active polarity sites (`a == b -> a`) and balanced directed-edge pairs (`mkEdgeKey a b : +w`, `mkEdgeKey b a : -w`).
-public export
-packPolarityBox :
-  Box BoxInt Configuration ->
-  Box (Box BoxInt PureMultiset) PureMultiset ->
-  Box BoxInt Configuration
-packPolarityBox initBox pol = initBox <+> packNestedEntries False pol
+    emptyHMSet
 
 public export
 packSymBoxToHMSet : Box (Box BoxInt PureMultiset) PureMultiset -> Configuration
-packSymBoxToHMSet = MkHMSet . packNestedEntries True
+packSymBoxToHMSet = packNestedEntries True
 
 public export
 unpackHMSetToSymBox : Configuration -> Box (Box BoxInt PureMultiset) PureMultiset
-unpackHMSetToSymBox (MkHMSet b) =
-  foldBox
+unpackHMSetToSymBox =
+  foldHMSet
     (\entry, mult, acc =>
        if isSiteKey entry
          then setNestedBox entry entry mult acc
@@ -119,82 +111,98 @@ unpackHMSetToSymBox (MkHMSet b) =
                 Just (a, b) => addAtMirroredEdge id a b mult acc
                 Nothing     => acc)
     BoxLeaf
-    b
 
 public export
 packSymDipole :
   (Configuration -> Configuration) ->
   Box (Box BoxInt PureMultiset) PureMultiset ->
-  Box BoxInt Configuration ->
-  Box BoxInt Configuration
+  Configuration ->
+  Configuration
 packSymDipole mkKey nestedM acc =
   let m = packSymBoxToHMSet nestedM
   in if m == emptyHMSet
        then acc
-       else let MkHMSet d = balancedDipoleHMSet (mkKey m) (mkKey (-m))
-            in acc <+> d
+       else acc <+> balancedDipoleHMSet (mkKey m) (mkKey (-m))
 
 public export
-hasSignedUnitPartner : (oppK : Configuration) -> (mult : BoxInt) -> Box BoxInt Configuration -> Bool
-hasSignedUnitPartner oppK mult rootBox =
+hasSignedUnitPartner : (oppK : Configuration) -> (mult : BoxInt) -> Configuration -> Bool
+hasSignedUnitPartner oppK mult root =
   (mult == MkBoxInt 1 || mult == MkBoxInt (-1)) &&
-  hasBalancedPartner oppK mult rootBox
+  hasBalancedPartner oppK mult root
 
 ||| Packs `EvolutionState PureMultiset` cleanly into ONE zero-sum `Configuration` root
 ||| with ZERO synthetic tags and `O(1)` zero-copy sealing across `StateChannel`.
 public export
-packEvolutionStateToRoot : Box BoxInt Configuration -> EvolutionState PureMultiset -> Configuration
-packEvolutionStateToRoot keptBox st =
-  MkHMSet $ foldBox
+packEvolutionStateToRoot : Configuration -> EvolutionState PureMultiset -> Configuration
+packEvolutionStateToRoot kept st =
+  foldBox
     (\chan, m, acc =>
        case symChannelWrapSign chan of
          Just w  => packSymDipole (mkSignedWrapKey w) m acc
-         Nothing => packPolarityBox acc m)
-    keptBox st
+         Nothing => acc <+> packNestedEntries False m)
+    kept st
 
 ||| Direct single-pass decoder from `root : Configuration` to `(keptNonField, EvolutionState PureMultiset)`
 ||| updating only the single target channel per entry (zero per-entry `EvolutionState` / `unionBox` overhead).
 public export
-unpackRootToEvolutionState : Configuration -> (Box BoxInt Configuration, EvolutionState PureMultiset)
-unpackRootToEvolutionState (MkHMSet rootBox) =
+unpackRootToEvolutionState : Configuration -> (Configuration, EvolutionState PureMultiset)
+unpackRootToEvolutionState root =
   let (kept, pol, ld, thr) =
-        foldBox (\entry, mult, (kAcc, pAcc, lAcc, tAcc) =>
-                   if isSiteKey entry
-                     then (kAcc, addAtNestedBox entry entry mult pAcc, lAcc, tAcc)
-                     else case unpackEdgeKey entry of
-                            Just (a, b) =>
-                              if compare a b == LT
-                                then (kAcc, addAtMirroredEdge negWeight a b mult pAcc, lAcc, tAcc)
-                                else (kAcc, pAcc, lAcc, tAcc)
-                            Nothing =>
-                              case unpackSignedWrapEntry entry of
-                                Just (symM, MkBoxInt 1) =>
-                                  (kAcc, pAcc, if mult == MkBoxInt 1 then lAcc <+> unpackHMSetToSymBox symM else lAcc, tAcc)
-                                Just (symM, MkBoxInt (-1)) =>
-                                  (kAcc, pAcc, lAcc, if mult == MkBoxInt 1 then tAcc <+> unpackHMSetToSymBox symM else tAcc)
-                                _ =>
-                                  (addAtKeyBox entry mult kAcc, pAcc, lAcc, tAcc))
-                (BoxLeaf, BoxLeaf, BoxLeaf, BoxLeaf)
-                rootBox
+        foldHMSet (\entry, mult, (kAcc, pAcc, lAcc, tAcc) =>
+                     if isSiteKey entry
+                       then (kAcc, addAtNestedBox entry entry mult pAcc, lAcc, tAcc)
+                       else case unpackEdgeKey entry of
+                              Just (a, b) =>
+                                if compare a b == LT
+                                  then (kAcc, addAtMirroredEdge negWeight a b mult pAcc, lAcc, tAcc)
+                                  else (kAcc, pAcc, lAcc, tAcc)
+                              Nothing =>
+                                case unpackSignedWrapEntry entry of
+                                  Just (symM, MkBoxInt 1) =>
+                                    (kAcc, pAcc, if mult == MkBoxInt 1 then lAcc <+> unpackHMSetToSymBox symM else lAcc, tAcc)
+                                  Just (symM, MkBoxInt (-1)) =>
+                                    (kAcc, pAcc, lAcc, if mult == MkBoxInt 1 then tAcc <+> unpackHMSetToSymBox symM else tAcc)
+                                  _ =>
+                                    (addAtKeyHMSet entry mult kAcc, pAcc, lAcc, tAcc))
+                  (emptyHMSet, BoxLeaf, BoxLeaf, BoxLeaf)
+                  root
   in (kept, mkEvolutionState pol ld thr)
+
+||| Projects a Model B `Configuration` root directly to its 3-channel `EvolutionState PureMultiset`.
+public export
+rootEvolutionState : Configuration -> EvolutionState PureMultiset
+rootEvolutionState = snd . unpackRootToEvolutionState
 
 ||| Verifies explicitly that every active edge pair, load dipole, and throttle dipole
 ||| inside `root` appears with its canonical opposing partner.
 public export
 verifyRootBalancedDipoles : Configuration -> Bool
-verifyRootBalancedDipoles (MkHMSet rootBox) =
-  allBox (\entry, mult =>
-            isSiteKey entry ||
-            case unpackEdgeKey entry of
-              Just (a, b) => hasBalancedPartner (mkEdgeKey b a) mult rootBox
-              Nothing =>
-                case unpackSignedWrapEntry entry of
-                  Just (symM, w) =>
-                    if w == MkBoxInt 1 || w == MkBoxInt (-1)
-                      then hasSignedUnitPartner (mkSignedWrapKey w (-symM)) mult rootBox
-                      else True
-                  Nothing => True)
-         rootBox
+verifyRootBalancedDipoles root =
+  allHMSet (\entry, mult =>
+              isSiteKey entry ||
+              case unpackEdgeKey entry of
+                Just (a, b) => hasBalancedPartner (mkEdgeKey b a) mult root
+                Nothing =>
+                  case unpackSignedWrapEntry entry of
+                    Just (symM, w) =>
+                      if w == MkBoxInt 1 || w == MkBoxInt (-1)
+                        then hasSignedUnitPartner (mkSignedWrapKey w (-symM)) mult root
+                        else True
+                    Nothing => True)
+           root
+
+||| Counts active streaming peel work on `root : Configuration`:
+||| causal load dipoles and throttle dipoles charge ONLY their outer boundary quanta (`1` per pole).
+public export
+rootActivePeelWork : Configuration -> Nat
+rootActivePeelWork root =
+  let (dipoles, active) =
+        partitionHMSet
+          (\k => case unpackSignedWrapEntry k of
+                   Just (_, w) => w == MkBoxInt 1 || w == MkBoxInt (-1)
+                   Nothing     => False)
+          root
+  in totalL1HMSet dipoles + fastPeelWorkHMSet active
 
 ||| Model B multi-sweep closed dispatcher unpacking `root` once, running `steps` sweeps, and repacking once.
 public export
@@ -216,8 +224,8 @@ checkTagFreePackUnpackRoundTrip =
       thrB  = setMirroredEdge id p0 p1 (MkBoxInt 11) BoxLeaf <+>
               setMirroredEdge id p0 (mkPureCoord [0, 1, 1]) (MkBoxInt (-23)) BoxLeaf
       st0   = mkEvolutionState (polarityBox actDp <+> edgeF) loadB thrB
-      root0 = packEvolutionStateToRoot BoxLeaf st0
-      st1   = snd (unpackRootToEvolutionState root0)
+      root0 = packEvolutionStateToRoot emptyHMSet st0
+      st1   = rootEvolutionState root0
   in (sumHMSet root0 == 0) &&
      verifyRootBalancedDipoles root0 &&
      isSymNested (loadBox st1) &&
@@ -254,7 +262,7 @@ injectHereditaryState :
   (1 u : ClosedBox () Configuration) ->
   App1 e (ClosedBox () Configuration)
 injectHereditaryState delta =
-  updateClosedWith (\_, root => root <+> packEvolutionStateToRoot BoxLeaf delta)
+  updateClosedWith (\_, root => root <+> packEvolutionStateToRoot emptyHMSet delta)
 
 ||| Evaluates `steps` blind local evolution sweeps directly inside `root : Configuration`.
 export
@@ -295,7 +303,18 @@ public export
 prfFiveShapesDisjoint = Refl
 
 public export
+0 prfLoadThrottleLocalizedRoundTrips :
+  (let pos = mkPureCoord [-8, 7, -3]
+       kL  = mkSignedWrapKey 1 sampleUnitPairMSet
+       kT  = mkSignedWrapKey (-1) sampleUnitPairMSet
+       kM  = mkLocalizedKey pos sampleUnitPairMSet
+   in (unpackSignedWrapKey 1 kL == Just sampleUnitPairMSet) &&
+      (unpackSignedWrapKey (-1) kT == Just sampleUnitPairMSet) &&
+      (lookupLocalizedAt pos (wrapBox kM) == sampleUnitPairMSet)) = True
+prfLoadThrottleLocalizedRoundTrips = Refl
+
+public export
 0 prfTagFreeActiveVertexZeroSum :
-  (let root0 = packEvolutionStateToRoot BoxLeaf (seedBoundDipole (pureMSetBasis 2) [0, 0] [0, 1] 10)
+  (let root0 = packEvolutionStateToRoot emptyHMSet (seedBoundDipole (pureMSetBasis 2) [0, 0] [0, 1] 10)
    in sumHMSet root0 == 0) = True
 prfTagFreeActiveVertexZeroSum = Refl
