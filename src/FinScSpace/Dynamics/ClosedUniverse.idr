@@ -40,7 +40,7 @@ observeClosedPure proj (MkClosedBox c s) =
 
 ||| Non-perturbing external `ExternalLens` observation on `ClosedBox ctx s`.
 export
-observeClosedLens : ExternalLens s out -> (1 u : ClosedBox ctx s) -> App1 e (PureObservation u out)
+observeClosedLens : MultisetWeight c => ExternalLens c s out -> (1 u : ClosedBox ctx s) -> App1 e (PureObservation u out)
 observeClosedLens lens u = observeClosedPure (applyExternalLens lens) u
 
 ||| Consumes the linear `ClosedBox ctx s` once (`One -> Any`), returning the quenched final state `s`.

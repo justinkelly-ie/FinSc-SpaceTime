@@ -183,19 +183,6 @@ prfTripleSpreadBlueAndRedUniversal = Refl
 -- 3. UNIFIED METRIC-PARAMETERIZED `Rotor` (`SO(3; Q)` & `SO(1, 2; Q)` DIHEDRONS)
 --------------------------------------------------------------------------------
 
-||| Antisymmetric cross-product nested `Box` `[v]_x` over `Fin 3`.
-public export
-skewBox : Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-skewBox v =
-  let t = lookupBox FZ v
-      r = lookupBox (FS FZ) v
-      s = lookupBox (FS (FS FZ)) v
-  in fromListMirroredNested negWeight [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
-
-public export
-skewBoxG : Box (Box BoxInt (Fin 3)) (Fin 3) -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-skewBoxG g v = composeNested g (skewBox v)
-
 ||| Scaled `3x3` orthogonal/Lorentz action nested `Box` from `(x, v)` preserving `Q_g` up to `(x^2 + Q_g(v))^2`.
 public export
 frameActionBox : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
@@ -206,6 +193,16 @@ frameActionBox g x v =
       symP = scaleM (MkBoxInt 2) (v >< gv)
       skwP = scaleM (MkBoxInt 2 * x) (skewBoxG g v)
   in idM <+> symP <+> skwP
+  where
+    skewBox : Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+    skewBox u =
+      let t = lookupBox FZ u
+          r = lookupBox (FS FZ) u
+          s = lookupBox (FS (FS FZ)) u
+      in fromListMirroredNested negWeight [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
+
+    skewBoxG : Box (Box BoxInt (Fin 3)) (Fin 3) -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+    skewBoxG m u = composeNested m (skewBox u)
 
 ||| Coordinate-free scaled `g`-orthogonal Householder reflection matrix on active domain `dom`:
 ||| `H_g(u) = Q_g(u) * I_dom - 2 * (u >< g u)` over any `Ord k` (`H_g(u)^2 = Q_g(u)^2 * I_dom`).
@@ -277,8 +274,8 @@ classifyPlaneOn (k0, k1) m =
 
 ||| Light-cone coordinate box `{ { [] : t + x } : 1, { [] : t - x } : 1 }` in `(RecBox BoxInt)`.
 public export
-lightConeBoxHMSet : (t, x : BoxInt) -> RecBox BoxInt
-lightConeBoxHMSet t x =
+lightConeRecBox : (t, x : BoxInt) -> RecBox BoxInt
+lightConeRecBox t x =
   wrapRecBox (scalarKeyRecBox (t + x)) <+> wrapRecBox (scalarKeyRecBox (t - x))
 
 ||| Scale-free projective signed trace invariant `sgn(tr) * tr^2 / (dim * tr(W * adj(W)))`
@@ -348,7 +345,7 @@ public export
 prfGeneralDetAndPlanarClassification = Refl
 
 ||| Coordinate-free `Z_2` bipartite sectoring (`filterNestedBox` collapsing to `partitionDiagOffNested`
-||| on any 2-key chart), `scaleChildrenRecBox (-1)` child-exponent inversion, and `caretNestedHMSet` null/interior pairing.
+||| on any 2-key chart), `scaleChildrenRecBox (-1)` child-exponent inversion, and `caretNestedRecBox` null/interior pairing.
 public export
 checkGeneralZ2AndCaretLaw : Bool
 checkGeneralZ2AndCaretLaw =
@@ -379,8 +376,8 @@ checkGeneralZ2AndCaretLaw =
       x   = polyX
       xIn = scaleChildrenRecBox (-1) x
       sw  = wrapRecBox (scalarKeyRecBox 2) <+> wrapRecBox (scalarKeyRecBox (-3))
-      lc0 = lightConeBoxHMSet 3 3
-      lc1 = lightConeBoxHMSet 3 2
+      lc0 = lightConeRecBox 3 3
+      lc1 = lightConeRecBox 3 2
       n0  = caretNestedRecBox lc0 lc0
       n1  = caretNestedRecBox lc1 lc1
   in eeOk && ooOk && eoOk && oeOk && twoKeyCollapse &&

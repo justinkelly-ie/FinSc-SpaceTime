@@ -130,11 +130,11 @@ mkAxisBasis :
   (axes          : Box BoxInt (RecBox BoxInt)) ->
   (stepFn        : (RecBox BoxInt) -> k) ->
   (oddFn         : (RecBox BoxInt) -> k -> Bool) ->
-  (toMSet        : k -> (RecBox BoxInt)) ->
-  (fromMSet      : (RecBox BoxInt) -> k) ->
+  (toRec         : k -> RecBox BoxInt) ->
+  (fromRec       : RecBox BoxInt -> k) ->
   AxisBasis k
-mkAxisBasis allowEmergent axes stepFn oddFn toMSet fromMSet =
-  MkAxisBasis axes allowEmergent stepFn oddFn toMSet fromMSet (unitStencilBox stepFn axes)
+mkAxisBasis allowEmergent axes stepFn oddFn toRec fromRec =
+  MkAxisBasis axes allowEmergent stepFn oddFn toRec fromRec (unitStencilBox stepFn axes)
 
 public export
 baseAxesN : Nat -> Box BoxInt (RecBox BoxInt)
