@@ -6,7 +6,8 @@ import FinScBox.Box
 import FinScBox.RecBox
 import FinScBox.Views
 import FinScBox.QuadraticExchange
-import FinScSpaceTime.TimeStream
+import FinScSpaceTime.Time.Horizon
+import FinScSpaceTime.Time.Stream
 import public FinScSpaceTime.Geometry.Affine
 
 %default total

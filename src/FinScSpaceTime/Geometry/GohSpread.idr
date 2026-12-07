@@ -1,8 +1,7 @@
-module FinScSpaceTime.Geometry.SpreadPoly
+module FinScSpaceTime.Geometry.GohSpread
 
 import Data.Nat
 import FinScBox
-import FinScSpaceTime.TimeStream
 
 %default total
 
@@ -78,20 +77,9 @@ gohDivisorFactors : Nat -> RecBox BoxInt
 gohDivisorFactors n =
   foldBox (\_, psi, acc => acc <+> wrapRecBox psi) emptyRecBox (gohDivisorBox n)
 
-||| Streams irreducible Cigler-Herbig spread polynomial factors `Psi_d(x)` across ticks `d = 1..n`.
-public export
-streamGohDivisorFactors : (n : Nat) -> TimeStream OpenFuture PolyNumber
-streamGohDivisorFactors n =
-  let divs = gohDivisorBox n
-  in MkTimeStream 1 (\d =>
-       if d == 0 || d > n
-         then StreamDone
-         else let p = lookupBox d divs
-              in if isEmptyRecBox p then StreamSkip else StreamYield p)
-
 ||| Compile-time `QTT 0` check verifying `spreadZ` and `gohPsiFactor` instances satisfy `isPolyNumber`.
 public export
-0 prfSpreadPolyIsPolyNumber :
-  (isPolyNumber (FinScSpaceTime.Geometry.SpreadPoly.spreadZ 3) &&
-   isPolyNumber (FinScSpaceTime.Geometry.SpreadPoly.gohPsiFactor 2)) = True
-prfSpreadPolyIsPolyNumber = Refl
+0 prfGohSpreadIsPolyNumber :
+  (isPolyNumber (FinScSpaceTime.Geometry.GohSpread.spreadZ 3) &&
+   isPolyNumber (FinScSpaceTime.Geometry.GohSpread.gohPsiFactor 2)) = True
+prfGohSpreadIsPolyNumber = Refl
