@@ -1,4 +1,4 @@
-module FinScSpace.Geometry.Affine
+module FinScSpaceTime.Geometry.Affine
 
 import FinScBox.BoxInt
 import FinScBox.Interfaces
@@ -274,8 +274,8 @@ prfAntisymSingleEdge = Refl
 
 public export
 0 prfPureStepShift :
-  FinScSpace.Geometry.Affine.mkRecBoxCoord [-8, 7, -3] + wrapRecBox (FinScSpace.Geometry.Affine.axisAtom 0)
-  = FinScSpace.Geometry.Affine.mkRecBoxCoord [-7, 7, -3]
+  FinScSpaceTime.Geometry.Affine.mkRecBoxCoord [-8, 7, -3] + wrapRecBox (FinScSpaceTime.Geometry.Affine.axisAtom 0)
+  = FinScSpaceTime.Geometry.Affine.mkRecBoxCoord [-7, 7, -3]
 prfPureStepShift = Refl
 
 public export

@@ -1,4 +1,4 @@
-module FinScSpace.Dynamics.HereditaryUniverse
+module FinScSpaceTime.Dynamics.HereditaryUniverse
 
 import Control.App
 import FinScBox.BoxInt
@@ -6,10 +6,8 @@ import FinScBox.Interfaces
 import FinScBox.Box
 import FinScBox.RecBox
 import FinScBox.Views
-import FinScBox.Lenses
-import FinScBox.BlackRedZoom
-import FinScSpace.Dynamics.Evolution
-import FinScSpace.Dynamics.ClosedUniverse
+import FinScSpaceTime.Dynamics.Evolution
+import FinScSpaceTime.Dynamics.ClosedUniverse
 
 %default total
 

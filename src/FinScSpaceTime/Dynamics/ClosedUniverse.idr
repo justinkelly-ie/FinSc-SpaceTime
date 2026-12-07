@@ -1,11 +1,10 @@
-module FinScSpace.Dynamics.ClosedUniverse
+module FinScSpaceTime.Dynamics.ClosedUniverse
 
 import Control.App
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
-import FinScBox.Lenses
-import FinScSpace.Dynamics.Evolution
+import FinScSpaceTime.Dynamics.Evolution
 
 %default total
 
@@ -37,11 +36,6 @@ observeClosedPure : (s -> out) -> (1 u : ClosedBox ctx s) -> App1 e (PureObserva
 observeClosedPure proj (MkClosedBox c s) =
   let val = proj s
   in App1.pure1 (MkPureObs (MkClosedBox c s) val Refl)
-
-||| Non-perturbing external `ExternalLens` observation on `ClosedBox ctx s`.
-export
-observeClosedLens : MultisetWeight c => ExternalLens c s out -> (1 u : ClosedBox ctx s) -> App1 e (PureObservation u out)
-observeClosedLens lens u = observeClosedPure (applyExternalLens lens) u
 
 ||| Consumes the linear `ClosedBox ctx s` once (`One -> Any`), returning the quenched final state `s`.
 export

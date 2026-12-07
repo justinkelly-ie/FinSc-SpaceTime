@@ -1,12 +1,12 @@
-module FinScSpace.Geometry.Projective
+module FinScSpaceTime.Geometry.Projective
 
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
 import FinScBox.RecBox
-import FinScBox.SpreadPoly
+import FinScBox.PolyNumber
 import FinScBox.QuadraticExchange
-import FinScSpace.Geometry.Affine
+import FinScSpaceTime.Geometry.Affine
 
 %default total
 
@@ -390,5 +390,5 @@ checkGeneralZ2AndCaretLaw =
      (snd n1 == caretRecBox lc1 lc1)
 
 public export
-0 prfGeneralZ2AndCaretLaw : FinScSpace.Geometry.Projective.checkGeneralZ2AndCaretLaw = True
+0 prfGeneralZ2AndCaretLaw : FinScSpaceTime.Geometry.Projective.checkGeneralZ2AndCaretLaw = True
 prfGeneralZ2AndCaretLaw = Refl

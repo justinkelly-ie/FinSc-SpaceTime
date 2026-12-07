@@ -1,0 +1,19 @@
+package finsc-spacetime
+version = 0.2.0
+authors = "Justin"
+brief   = "FinSc-SpaceTime: TimeStreams, Observer-Free Rational Geometry (Affine, Projective, SpreadPoly) & Blind Local Evolution"
+
+depends = base >= 0.8.0
+        , linear
+        , finsc-box
+
+sourcedir = "src"
+
+modules = FinScSpaceTime.TimeStream
+        , FinScSpaceTime.Geometry.Affine
+        , FinScSpaceTime.Geometry.Projective
+        , FinScSpaceTime.Geometry.SpreadPoly
+        , FinScSpaceTime.Dynamics.Evolution
+        , FinScSpaceTime.Dynamics.ClosedUniverse
+        , FinScSpaceTime.Dynamics.HereditaryUniverse
+        , FinScSpaceTime

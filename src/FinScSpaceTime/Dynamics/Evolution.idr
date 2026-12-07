@@ -1,14 +1,13 @@
-module FinScSpace.Dynamics.Evolution
+module FinScSpaceTime.Dynamics.Evolution
 
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
 import FinScBox.RecBox
-import FinScBox.TimeStream
 import FinScBox.Views
 import FinScBox.QuadraticExchange
-import FinScBox.BlackRedZoom
-import public FinScSpace.Geometry.Affine
+import FinScSpaceTime.TimeStream
+import public FinScSpaceTime.Geometry.Affine
 
 %default total
 
@@ -508,16 +507,16 @@ stepCoupledUniversePair ax params seam qAmp (uA, uB) =
 
 public export
 0 prfBoundDipoleZeroNet :
-  FinScSpace.Dynamics.Evolution.statePolarityNet
-    (FinScSpace.Dynamics.Evolution.seedBoundDipole (FinScSpace.Geometry.Affine.spaceBasis {n = 2}) [0, 0] [0, 1] 10) = 0
+  FinScSpaceTime.Dynamics.Evolution.statePolarityNet
+    (FinScSpaceTime.Dynamics.Evolution.seedBoundDipole (FinScSpaceTime.Geometry.Affine.spaceBasis {n = 2}) [0, 0] [0, 1] 10) = 0
 prfBoundDipoleZeroNet = Refl
 
 public export
 0 prfQuadranceBoxTotalMass :
-  (let dp = FinScSpace.Dynamics.Evolution.seedBoundDipole (FinScSpace.Geometry.Affine.spaceBasis {n = 2}) [0, 0] [0, 1] 10
-       qM = FinScSpace.Geometry.Affine.quadranceOf (FinScSpace.Dynamics.Evolution.polarityBox dp)
+  (let dp = FinScSpaceTime.Dynamics.Evolution.seedBoundDipole (FinScSpaceTime.Geometry.Affine.spaceBasis {n = 2}) [0, 0] [0, 1] 10
+       qM = FinScSpaceTime.Geometry.Affine.quadranceOf (FinScSpaceTime.Dynamics.Evolution.polarityBox dp)
    in (FinScBox.Box.totalMassBox (FinScBox.Box.contractRNested qM) == MkBoxInt 400) &&
-      (FinScSpace.Dynamics.Evolution.stateQuadrance dp == 400)) = True
+      (FinScSpaceTime.Dynamics.Evolution.stateQuadrance dp == 400)) = True
 prfQuadranceBoxTotalMass = Refl
 
 public export
