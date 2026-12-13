@@ -108,21 +108,18 @@ public export
 data StateChannel = PolChan | LoadChan | ThrottleChan
 
 public export
+stateChannelRank : StateChannel -> Nat
+stateChannelRank PolChan      = 0
+stateChannelRank LoadChan     = 1
+stateChannelRank ThrottleChan = 2
+
+public export
 Eq StateChannel where
-  PolChan      == PolChan      = True
-  LoadChan     == LoadChan     = True
-  ThrottleChan == ThrottleChan = True
-  _            == _            = False
+  (==) = eqBy stateChannelRank
 
 public export
 Ord StateChannel where
-  compare PolChan      PolChan      = EQ
-  compare PolChan      _            = LT
-  compare LoadChan     PolChan      = GT
-  compare LoadChan     LoadChan     = EQ
-  compare LoadChan     ThrottleChan = LT
-  compare ThrottleChan ThrottleChan = EQ
-  compare ThrottleChan _            = GT
+  compare = compareBy stateChannelRank
 
 public export
 Show StateChannel where

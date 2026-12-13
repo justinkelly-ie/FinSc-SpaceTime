@@ -16,4 +16,4 @@ import FinScBox
 ||| Streams irreducible Cigler-Herbig spread polynomial factors `Psi_d(x)` across ticks `d = 1..n`.
 public export
 streamGohDivisorFactors : (n : Nat) -> Stream OpenFuture PolyNumber
-streamGohDivisorFactors n = streamNatBox emptyRecBox isEmptyRecBox n (gohDivisorBox n)
+streamGohDivisorFactors n = streamNatBox n (gohDivisorBox n)

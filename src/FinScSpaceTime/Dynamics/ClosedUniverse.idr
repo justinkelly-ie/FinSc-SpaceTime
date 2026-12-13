@@ -30,6 +30,12 @@ export
 updateClosedWith : (ctx -> s -> s) -> (1 u : ClosedBox ctx s) -> App1 e (ClosedBox ctx s)
 updateClosedWith fn (MkClosedBox c s) = App1.pure1 (MkClosedBox c (fn c s))
 
+||| Compile-time non-interference witness for read-only inspection of a linear state `1 uIn`:
+||| returns `1 uOut`, unrestricted projection `val : out`, and erased `0 same : uOut = uIn`.
+public export
+data PureObservation : {0 a : Type} -> (0 uIn : a) -> (out : Type) -> Type where
+  MkPureObs : (1 uOut : a) -> (val : out) -> (0 same : uOut = uIn) -> PureObservation uIn out
+
 ||| Universal non-perturbing external projection on `ClosedBox ctx s` carrying `0 same : uOut = uIn`.
 export
 observeClosedPure : (s -> out) -> (1 u : ClosedBox ctx s) -> App1 e (PureObservation u out)

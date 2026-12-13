@@ -183,12 +183,12 @@ quadranceOf pol =
 
 ||| Bilinear dot product `u^T g v` evaluated over any nested `Box (Box c k) k`.
 public export
-metricDot : Ord k => MultisetWeight c => Box (Box c k) k -> Box c k -> Box c k -> c
+metricDot : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box c k -> Box c k -> c
 metricDot g u v = u <.> actNestedR g v
 
 ||| Metric quadrance `Q_g(v) = v^T g v` over any nested `Box (Box c k) k`.
 public export
-metricQuadrance : Ord k => MultisetWeight c => Box (Box c k) k -> Box c k -> c
+metricQuadrance : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box c k -> c
 metricQuadrance g v = metricDot g v v
 
 ||| Coordinate-free Gram nested `Box` `G_{ij} = <v_i, v_j>_g` (`B * g * B^T`) over any basis rows `basisRows`.
@@ -196,7 +196,7 @@ public export
 gramMatrix :
   Ord k =>
   Ord a =>
-  MultisetWeight c =>
+  MultisetAlgebra c c =>
   Box (Box c k) k ->
   Box (Box c k) a ->
   Box (Box c a) a

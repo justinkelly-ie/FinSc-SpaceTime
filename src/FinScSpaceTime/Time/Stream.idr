@@ -43,15 +43,15 @@ record Stream (0 t : Time) (a : Type) where
   startTick : Nat
   stepAt    : Nat -> StreamStep a
 
-||| Streams entries of a `Nat`-keyed `Box a Nat` across ticks `d = 1..n` (`StreamSkip` when `isSkip v`).
+||| Streams entries of a `Nat`-keyed `Box a Nat` across ticks `d = 1..n` (`StreamSkip` when `isZero`).
 public export
-streamNatBox : (defVal : a) -> (isSkip : a -> Bool) -> (n : Nat) -> Box a Nat -> Stream OpenFuture a
-streamNatBox defVal isSkip n tbl =
+streamNatBox : ZeroGroup a => (n : Nat) -> Box a Nat -> Stream OpenFuture a
+streamNatBox n tbl =
   MkStream 1 (\d =>
     if d == 0 || d > n
       then StreamDone
-      else let v = lookupWithDefault defVal (compare d) tbl
-           in if isSkip v then StreamSkip else StreamYield v)
+      else let v = lookupBox d tbl
+           in if isZero v then StreamSkip else StreamYield v)
 
 ------------------------------------------------------------------------
 -- 2. LOCAL EXACT INTEGER BRESENHAM PACING
@@ -123,26 +123,21 @@ data StreamStatChannel
   | RemSteps
 
 public export
+streamStatRank : StreamStatChannel -> Nat
+streamStatRank FreezeTick = 0
+streamStatRank YieldsUsed = 1
+streamStatRank StepsUsed  = 2
+streamStatRank SkipsUsed  = 3
+streamStatRank RemYield   = 4
+streamStatRank RemSteps   = 5
+
+public export
 Eq StreamStatChannel where
-  FreezeTick == FreezeTick = True
-  YieldsUsed == YieldsUsed = True
-  StepsUsed  == StepsUsed  = True
-  SkipsUsed  == SkipsUsed  = True
-  RemYield   == RemYield   = True
-  RemSteps   == RemSteps   = True
-  _          == _          = False
+  (==) = eqBy streamStatRank
 
 public export
 Ord StreamStatChannel where
-  compare a b = compare (rank a) (rank b)
-    where
-      rank : StreamStatChannel -> Nat
-      rank FreezeTick = 0
-      rank YieldsUsed = 1
-      rank StepsUsed  = 2
-      rank SkipsUsed  = 3
-      rank RemYield   = 4
-      rank RemSteps   = 5
+  compare = compareBy streamStatRank
 
 public export
 Show StreamStatChannel where
