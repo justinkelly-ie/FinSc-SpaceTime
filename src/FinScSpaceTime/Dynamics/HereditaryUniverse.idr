@@ -260,6 +260,101 @@ stepHereditaryWith :
   App1 e (ClosedBox () Configuration)
 stepHereditaryWith minDim = stepHereditaryStepsWith minDim 1
 
+||| Peels a local zero-sum fraction `1 / relicDiv` of opposing dipole polarity (`pA * pB < 0`)
+||| on congested active links (`linkLoadSum >= lagDiv`) out of active `Pol` into inert Shape 5
+||| `mkLocalizedKey` relics stamped with the axis `axKey`, preserving `totalMassRecBox == 0`
+||| and strictly reducing active quadrance.
+public export
+relicCooledBonds :
+  (minDim   : Nat) ->
+  (relicDiv : BoxInt) ->
+  DynamicsParams ->
+  (Configuration, EvolutionState Configuration) ->
+  (Configuration, EvolutionState Configuration)
+relicCooledBonds minDim relicDiv params (kept0, st) =
+  if relicDiv <= 0 || params.dpLagDiv <= 0 || isZero st
+    then (kept0, st)
+    else
+      let pol0    = polarityBox st
+          loadM   = loadBox st
+          axesBox = activeAxisAtomsOf (recBoxBasis minDim) pol0
+          (keptF, polF) =
+            foldBox
+              (\axKey, _, acc =>
+                 let stepDir = wrapRecBox axKey
+                 in foldNestedBox
+                      (\a, b, _, (kAcc, pAcc) =>
+                         if a /= b
+                           then (kAcc, pAcc)
+                           else
+                             let posB = a <+> stepDir
+                                 pA   = lookupNestedBox a a pAcc
+                                 pB   = lookupNestedBox posB posB pAcc
+                             in if (pA * pB < 0) && (linkLoadSum loadM a posB >= params.dpLagDiv)
+                                  then
+                                    let magA  = abs pA
+                                        magB  = abs pB
+                                        m     = if magA <= magB then magA else magB
+                                        dpMag = tdivPosBox m relicDiv
+                                    in if dpMag <= 0
+                                         then (kAcc, pAcc)
+                                         else
+                                           let dp     = if pA > 0 then dpMag else negate dpMag
+                                               pNext  = setNestedBox posB posB (pB + dp)
+                                                          (setNestedBox a a (pA - dp) pAcc)
+                                               rDelta = scaleM dp
+                                                          (balancedDipoleRecBox
+                                                             (mkLocalizedKey a axKey)
+                                                             (mkLocalizedKey posB axKey))
+                                           in (kAcc <+> rDelta, pNext)
+                                  else (kAcc, pAcc))
+                      acc
+                      pol0)
+              (kept0, pol0)
+              axesBox
+      in (keptF, mkEvolutionState polF loadM (throttleBox st))
+
+public export
+stepHereditaryRelicRoot : (minDim : Nat) -> (relicDiv : BoxInt) -> DynamicsParams -> Configuration -> Configuration
+stepHereditaryRelicRoot minDim relicDiv params root =
+  let (kept0, st0)  = unpackRootToEvolutionState root
+      st1           = fst (stepDynamicsWith (recBoxBasis minDim) params st0)
+      (kept1, st1') = relicCooledBonds minDim relicDiv params (kept0, st1)
+  in packEvolutionStateToRoot kept1 st1'
+
+||| Blind local evolution step with Shape 5 flow relicing (`1 / relicDiv`) directly inside `ClosedBox () Configuration`.
+export
+stepHereditaryRelicWith :
+  (minDim   : Nat) ->
+  (relicDiv : BoxInt) ->
+  DynamicsParams ->
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditaryRelicWith minDim relicDiv params =
+  updateClosedWith (\_, root => stepHereditaryRelicRoot minDim relicDiv params root)
+
+||| Sums `abs mult` of Shape 5 `mkLocalizedKey` frozen relics grouped by their stamped axis `pay`.
+public export
+relicL1ByAxis : Configuration -> Box BoxInt Configuration
+relicL1ByAxis =
+  foldRecBox
+    (\entry, mult, acc =>
+       case unpackLocalizedKey entry of
+         Just (_, pay) => addAtKeyBox pay (abs mult) acc
+         Nothing       => acc)
+    BoxLeaf
+
+||| Total site self-quadrance `sum (2 * w^2)` carried by Shape 5 `mkLocalizedKey` frozen relics in `root`.
+public export
+relicSelfQuadrance : Configuration -> BoxInt
+relicSelfQuadrance =
+  foldRecBox
+    (\entry, mult, acc =>
+       case unpackLocalizedKey entry of
+         Just _  => acc + 2 * mult * mult
+         Nothing => acc)
+    0
+
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME QTT 0 DISJOINT-SHAPE & ZERO-SUM THEOREMS
 --------------------------------------------------------------------------------

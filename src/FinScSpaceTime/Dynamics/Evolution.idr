@@ -287,9 +287,13 @@ stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
     else
       let rawMin  = tdivPosBox lagDiv loadCutDiv
           minCut  = if rawMin < 1 then 1 else rawMin
-          decayed = if isZero oldLoad || decayDen <= 0 || boxIsZero decayNum
+          nbrs    : BoxInt
+          nbrs    = cast (boxNonZeroCount unitSt)
+          effNum  = if nbrs > 0 then 4 * decayNum else decayNum
+          effDen  = if nbrs > 0 then nbrs * decayDen else decayDen
+          decayed = if isZero oldLoad || effDen <= 0 || boxIsZero effNum
                       then BoxLeaf
-                      else mulDivPruneNested decayNum decayDen minCut
+                      else mulDivPruneNested effNum effDen minCut
                              (shiftConvolveNested oldLoad unitSt)
       in decayed <+> pruneMinNested minCut actSrcM
 
