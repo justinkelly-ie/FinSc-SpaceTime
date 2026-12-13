@@ -3,6 +3,7 @@ module FinScSpaceTime.Geometry.Affine
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
+import FinScBox.NestedBox
 import FinScBox.RecBox
 
 %default total
@@ -266,10 +267,10 @@ public export
        p0 = [0, 0]
        p1 : Space 2
        p1 = [1, 0]
-       e  = FinScBox.Box.setMirroredEdge FinScBox.Interfaces.negWeight p0 p1 (MkBoxInt 12) BoxLeaf
-   in (FinScBox.Box.nestedNodeCount e == 2) &&
-      (FinScBox.Box.traceNested e == MkBoxInt 0) &&
-      (FinScBox.Box.lookupNestedBox p1 p0 e == MkBoxInt (-12))) = True
+       e  = FinScBox.NestedBox.setMirroredEdge FinScBox.Interfaces.negWeight p0 p1 (MkBoxInt 12) BoxLeaf
+   in (FinScBox.NestedBox.nestedNodeCount e == 2) &&
+      (FinScBox.NestedBox.traceNested e == MkBoxInt 0) &&
+      (FinScBox.NestedBox.lookupNestedBox p1 p0 e == MkBoxInt (-12))) = True
 prfAntisymSingleEdge = Refl
 
 public export

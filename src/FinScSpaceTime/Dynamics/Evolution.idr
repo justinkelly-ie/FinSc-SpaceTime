@@ -3,6 +3,7 @@ module FinScSpaceTime.Dynamics.Evolution
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
+import FinScBox.NestedBox
 import FinScBox.RecBox
 import FinScBox.Views
 import FinScBox.QuadraticExchange
@@ -513,7 +514,7 @@ public export
 0 prfQuadranceBoxTotalMass :
   (let dp = FinScSpaceTime.Dynamics.Evolution.seedBoundDipole (FinScSpaceTime.Geometry.Affine.spaceBasis {n = 2}) [0, 0] [0, 1] 10
        qM = FinScSpaceTime.Geometry.Affine.quadranceOf (FinScSpaceTime.Dynamics.Evolution.polarityBox dp)
-   in (FinScBox.Box.totalMassBox (FinScBox.Box.contractRNested qM) == MkBoxInt 400) &&
+   in (FinScBox.Box.totalMassBox (FinScBox.NestedBox.contractRNested qM) == MkBoxInt 400) &&
       (FinScSpaceTime.Dynamics.Evolution.stateQuadrance dp == 400)) = True
 prfQuadranceBoxTotalMass = Refl
 
