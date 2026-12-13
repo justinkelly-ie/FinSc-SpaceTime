@@ -1,12 +1,6 @@
 module FinScSpaceTime.Dynamics.Evolution
 
-import FinScBox.BoxInt
-import FinScBox.Interfaces
-import FinScBox.Box
-import FinScBox.NestedBox
-import FinScBox.RecBox
-import FinScBox.Views
-import FinScBox.QuadraticExchange
+import FinScBox
 import FinScSpaceTime.Time.Horizon
 import FinScSpaceTime.Time.Stream
 import public FinScSpaceTime.Geometry.Affine
@@ -274,8 +268,29 @@ linkLoadSum : Ord k => Box (Box BoxInt k) k -> k -> k -> BoxInt
 linkLoadSum loadM posA posB =
   lookupNestedBox posA posA loadM + lookupNestedBox posB posB loadM + lookupNestedBox posA posB loadM
 
+export
+stepCausalLoadBox :
+  Ord k =>
+  MonoidCoord k =>
+  (unitSt : Box BoxInt k) ->
+  (lagDiv, loadCutDiv, decayNum, decayDen : BoxInt) ->
+  (actSrcM : Box (Box BoxInt k) k) ->
+  (oldLoad : Box (Box BoxInt k) k) ->
+  Box (Box BoxInt k) k
+stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
+  if lagDiv <= 0
+    then BoxLeaf
+    else
+      let rawMin  = tdivPosBox lagDiv loadCutDiv
+          minCut  = if rawMin < 1 then 1 else rawMin
+          decayed = if isZero oldLoad || decayDen <= 0 || boxIsZero decayNum
+                      then BoxLeaf
+                      else mulDivPruneNested decayNum decayDen minCut
+                             (shiftConvolveNested oldLoad unitSt)
+      in decayed <+> pruneMinNested minCut actSrcM
+
 ||| Blind local `StreamSkip`/`StreamYield` evolution stepper parameterized by `(outerPasses, innerTicks)`.
-public export
+export
 stepDynamicsCore :
   GroupCoord k =>
   AxisBasis k ->
@@ -319,24 +334,6 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
       in case iterateN outerPasses onePass (pol0, thr0, 0, 0) of
            (polF, thrF, yF, sF) => (mkEvolutionState polF newLoad thrF, (yF, sF))
   where
-    stepCausalLoadBox :
-      (unitSt : Box BoxInt k) ->
-      (lagDiv, loadCutDiv, decayNum, decayDen : BoxInt) ->
-      (actSrcM : Box (Box BoxInt k) k) ->
-      (oldLoad : Box (Box BoxInt k) k) ->
-      Box (Box BoxInt k) k
-    stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
-      if lagDiv <= 0
-        then BoxLeaf
-        else
-          let rawMin  = tdivPosBox lagDiv loadCutDiv
-              minCut  = if rawMin < 1 then 1 else rawMin
-              decayed = if isZero oldLoad || decayDen <= 0 || boxIsZero decayNum
-                          then BoxLeaf
-                          else mulDivPruneNested decayNum decayDen minCut
-                                 (shiftConvolveNested oldLoad unitSt)
-          in decayed <+> pruneMinNested minCut actSrcM
-
     collectAxisLinks : k -> Box (Box BoxInt k) k -> Box BoxInt k
     collectAxisLinks stepDir pol =
       supportBox $
@@ -400,7 +397,7 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
               axesBox
 
 ||| Evaluates one blind evolution step under explicit `DynamicsParams`.
-public export
+export
 stepDynamicsWith :
   GroupCoord k =>
   AxisBasis k ->
@@ -413,7 +410,7 @@ stepDynamicsWith ax p st =
     ModeFactor oP iT => stepDynamicsCore ax oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
 
 ||| Evaluates `steps` consecutive blind evolution sweeps over `EvolutionState k`.
-public export
+export
 stepDynamicsStepsWith :
   GroupCoord k =>
   AxisBasis k ->
@@ -424,7 +421,7 @@ stepDynamicsStepsWith :
 stepDynamicsStepsWith ax steps p = iterateN steps (fst . stepDynamicsWith ax p)
 
 ||| Single streaming step over `EvolutionState k` charging `GohBound` only on `StreamYield`.
-public export
+export
 stepDynamicsStreamWith :
   GroupCoord k =>
   AxisBasis k ->
@@ -456,7 +453,7 @@ injectRelicBond ax u k amp =
 ||| Coupled two-multiset boundary flow parameterized by `DynamicsParams`:
 ||| external reservoir `eSrc : Configuration` peels 1 bond quantum (`qAmp`, quadrance `qAmp^2`) per tick
 ||| into `u : EvolutionState k` via `viewAsAntiBox eSrc`, decoupling into closed evolution once `eSrc == []`.
-public export
+export
 stepCoupledSourceFlow :
   GroupCoord k =>
   AxisBasis k ->
@@ -477,7 +474,7 @@ stepCoupledSourceFlow ax params qAmp (u, eSrc) =
 
 ||| Active bidirectional coupling of two evolving `EvolutionState k` universes `(uA, uB)` under `DynamicsParams`
 ||| across any `seam : Box (Box BoxInt k) k` boundary mask (`maskByNestedBox`, zero global oracle).
-public export
+export
 stepCoupledUniversePair :
   GroupCoord k =>
   AxisBasis k ->

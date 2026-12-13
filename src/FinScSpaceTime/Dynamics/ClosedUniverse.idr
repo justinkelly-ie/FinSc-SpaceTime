@@ -1,9 +1,7 @@
 module FinScSpaceTime.Dynamics.ClosedUniverse
 
 import Control.App
-import FinScBox.BoxInt
-import FinScBox.Interfaces
-import FinScBox.Box
+import FinScBox
 import FinScSpaceTime.Dynamics.Evolution
 
 %default total

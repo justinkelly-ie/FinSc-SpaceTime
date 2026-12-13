@@ -1,12 +1,6 @@
 module FinScSpaceTime.Geometry.Projective
 
-import FinScBox.BoxInt
-import FinScBox.Interfaces
-import FinScBox.Box
-import FinScBox.NestedBox
-import FinScBox.RecBox
-import FinScBox.PolyNumber
-import FinScBox.QuadraticExchange
+import FinScBox
 import FinScSpaceTime.Geometry.Affine
 
 %default total
