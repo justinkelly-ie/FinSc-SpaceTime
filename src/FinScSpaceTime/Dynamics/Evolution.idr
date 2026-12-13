@@ -15,17 +15,20 @@ public export
 data StepMode
   = ModeLinear
   | ModeFactor Nat Nat
+  | ModeNucleate Nat Nat
 
 public export
 Eq StepMode where
-  ModeLinear       == ModeLinear       = True
-  (ModeFactor a b) == (ModeFactor c d) = a == c && b == d
-  _                == _                = False
+  ModeLinear         == ModeLinear         = True
+  (ModeFactor a b)   == (ModeFactor c d)   = a == c && b == d
+  (ModeNucleate a b) == (ModeNucleate c d) = a == c && b == d
+  _                  == _                  = False
 
 public export
 Show StepMode where
-  show ModeLinear       = "ModeLinear"
-  show (ModeFactor a b) = "ModeFactor(" ++ show a ++ ", " ++ show b ++ ")"
+  show ModeLinear         = "ModeLinear"
+  show (ModeFactor a b)   = "ModeFactor(" ++ show a ++ ", " ++ show b ++ ")"
+  show (ModeNucleate a b) = "ModeNucleate(" ++ show a ++ ", " ++ show b ++ ")"
 
 ||| Parameter bundle governing local quadratic exchange, 1-hop load propagation, and Bresenham throttling:
 ||| - `dpMode`       : `ModeLinear` (`dpLagDiv = 0`) or `ModeFactor outerPasses innerTicks`
@@ -80,15 +83,16 @@ isValidDynamicsParams p =
   p.dpDecayNum <= p.dpDecayDen &&
   p.dpLinkCoup >= 0 &&
   (case p.dpMode of
-     ModeLinear             => True
-     ModeFactor (S _) (S _) => True
-     ModeFactor _     _     => False)
+     ModeLinear               => True
+     ModeFactor   (S _) (S _) => True
+     ModeNucleate (S _) (S _) => True
+     _                        => False)
 
 public export
 canonDynamicsParams : StepMode -> DynamicsParams
 canonDynamicsParams ModeLinear =
   MkDynamicsParams ModeLinear 7 0 16 7 32 0
-canonDynamicsParams mode@(ModeFactor _ _) =
+canonDynamicsParams mode =
   MkDynamicsParams mode 7 6000000 16 7 32 1
 
 ||| Blind local evolution state over any discrete coordinate basis `k` using nested `Box`es:
@@ -289,16 +293,36 @@ stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
                              (shiftConvolveNested oldLoad unitSt)
       in decayed <+> pruneMinNested minCut actSrcM
 
+||| Local 1-hop axis atoms incident to `pos` in `pol` (strictly local, zero global scan).
+public export
+incidentAxisAtoms : Ord k => AxisBasis k -> k -> Box (Box BoxInt k) k -> Box BoxInt (RecBox BoxInt)
+incidentAxisAtoms ax pos pol =
+  supportBox $
+    siteAxisAtoms (ax.toSiteRecBox pos) <+>
+    foldMapBox (\nbr, _ => siteAxisAtoms (ax.toSiteRecBox nbr)) (lookupBox pos pol)
+
+||| Smallest positive axis atom `axisAtom d` (`d : Nat`) absent from `axes` (total by pigeonhole bound).
+public export
+firstMissingAxis : Box BoxInt (RecBox BoxInt) -> RecBox BoxInt
+firstMissingAxis axes = go (boxNonZeroCount axes) 0
+  where
+    go : Nat -> Nat -> RecBox BoxInt
+    go Z     d = axisAtom d
+    go (S k) d =
+      let axD = axisAtom d
+      in if boxIsZero (lookupBox axD axes) then axD else go k (S d)
+
 ||| Blind local `StreamSkip`/`StreamYield` evolution stepper parameterized by `(outerPasses, innerTicks)`.
 export
 stepDynamicsCore :
   GroupCoord k =>
   AxisBasis k ->
+  (nucleate : Bool) ->
   (outerPasses, innerTicks : Nat) ->
   (lagDiv, loadCutDiv, decayNum, decayDen, linkCoup, m0 : BoxInt) ->
   EvolutionState k ->
   (EvolutionState k, (Nat, Nat))
-stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen linkCoup m0 st =
+stepDynamicsCore ax nucleate outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen linkCoup m0 st =
   if isZero st
     then (st, (0, 0))
     else
@@ -318,14 +342,23 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
                        (Box (Box BoxInt k) k, Box (Box BoxInt k) k, Nat, Nat)
           onePass =
             sweepCheckerboard ax axesBox (\(polA, _, _, _) => polA)
-              (\posA, posB, pA, pB, uOld, (polA, thrA, yA, sA) =>
+              (\axKey, posA, posB, pA, pB, uOld, (polA, thrA, yA, sA) =>
                  let rawC  = if lagDiv <= 0 then 0 else linkLoadSum newLoad posA posB
                      cost  = if rawC < lagDiv then 0 else rawC
                      bal   = lookupNestedBox posA posB thrA
                      (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
                      thr1  = if newBal /= bal then setMirroredEdge id posA posB newBal thrA else thrA
                      pol1  = if yCnt == 0
-                               then polA
+                               then if nucleate && ax.allowEmergentAxes && sCnt > 0
+                                      then let localAxes = setBox axKey (MkBoxInt 1)
+                                                             (incidentAxisAtoms ax posA pol0 <+> incidentAxisAtoms ax posB pol0)
+                                               stepOrtho = ax.axisStep (firstMissingAxis localAxes)
+                                               qtSkip    = if sCnt == innerTicks then fullTriple
+                                                           else if sCnt == 1 then baseTriple
+                                                           else powQuadraticTriple sCnt baseTriple
+                                               polA1     = applyOrthoRedirect qtSkip posA stepOrtho polA
+                                           in applyOrthoRedirect qtSkip posB stepOrtho polA1
+                                      else polA
                                else let qt = if yCnt == innerTicks then fullTriple
                                              else if yCnt == 1 then baseTriple
                                              else powQuadraticTriple yCnt baseTriple
@@ -356,6 +389,20 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
           w2  = if res.valB /= pB then setNestedBox posB posB res.valB w1  else w1
       in if res.valU /= uOld then setMirroredEdge negWeight posA posB res.valU w2 else w2
 
+    applyOrthoRedirect :
+      QuadraticTriple ->
+      (pos, stepOrtho : k) ->
+      Box (Box BoxInt k) k ->
+      Box (Box BoxInt k) k
+    applyOrthoRedirect qt pos stepOrtho pol =
+      let posO = combine pos stepOrtho
+          pCur = lookupNestedBox pos  pos  pol
+          pO   = lookupNestedBox posO posO pol
+          uO   = lookupNestedBox pos  posO pol
+      in if pCur == pO && boxIsZero uO
+           then pol
+           else applyLinkExchangeTriple qt pos posO pCur pO uO pol
+
     sweepAxisPass :
       {0 acc : Type} ->
       (stepDir : k) ->
@@ -382,7 +429,7 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
       AxisBasis k ->
       Box BoxInt (RecBox BoxInt) ->
       (getPol : acc -> Box (Box BoxInt k) k) ->
-      (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
+      (onLink : RecBox BoxInt -> k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
       acc ->
       acc
     sweepCheckerboard ax axesBox getPol onLink acc0 =
@@ -391,8 +438,8 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
                      isOddFn              = ax.isOddAxis axKey
                      links                = collectAxisLinks stepDir (getPol acc)
                      (oddLinks, evenLinks) = partitionBox isOddFn links
-                     accE                 = sweepAxisPass stepDir evenLinks getPol onLink acc
-                 in sweepAxisPass stepDir oddLinks getPol onLink accE)
+                     accE                 = sweepAxisPass stepDir evenLinks getPol (onLink axKey) acc
+                 in sweepAxisPass stepDir oddLinks getPol (onLink axKey) accE)
               acc0
               axesBox
 
@@ -406,8 +453,9 @@ stepDynamicsWith :
   (EvolutionState k, (Nat, Nat))
 stepDynamicsWith ax p st =
   case p.dpMode of
-    ModeLinear       => stepDynamicsCore ax 1  1  0          p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen 0            p.dpGenM0 st
-    ModeFactor oP iT => stepDynamicsCore ax oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
+    ModeLinear         => stepDynamicsCore ax False 1  1  0          p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen 0            p.dpGenM0 st
+    ModeFactor   oP iT => stepDynamicsCore ax False oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
+    ModeNucleate oP iT => stepDynamicsCore ax True  oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
 
 ||| Evaluates `steps` consecutive blind evolution sweeps over `EvolutionState k`.
 export
