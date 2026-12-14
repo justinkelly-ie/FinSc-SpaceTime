@@ -320,16 +320,15 @@ public export
        k1 = wrapRecBox k0
        k2 = wrapRecBox k1
        ks = setBox k0 OneBit (setBox k1 OneBit (singletonBox k2 OneBit))
-       sK = setMirroredEdge id k0 k1 (MkBoxInt 1) BoxLeaf
-       jK = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
+       sK = twoKeySwap k0 k1
+       jK = twoKeySkew k0 k1
        nilK = subM sK jK
        mA = fromListNestedBox [(k0, k0, MkBoxInt 2), (k0, k1, MkBoxInt 1), (k1, k1, MkBoxInt 3), (k2, k2, MkBoxInt (-2)), (k2, k0, MkBoxInt 1)]
        mB = fromListNestedBox [(k0, k0, MkBoxInt 1), (k1, k0, MkBoxInt 4), (k1, k1, MkBoxInt 2), (k1, k2, MkBoxInt (-1)), (k2, k2, MkBoxInt 3)]
        mAB = composeNested mB mA
-       idK = diagEmbedNested (setBox k0 (MkBoxInt 1) (singletonBox k1 (MkBoxInt 1)))
-       zK  = setBox k0 (MkBoxInt 1) (singletonBox k1 (MkBoxInt (-1)))
+       idK = twoKeyId k0 k1
        opEll = scaleM (MkBoxInt 2) idK <+> jK
-       opHyp = scaleM (MkBoxInt 2) idK <+> diagEmbedNested (setBox k0 (MkBoxInt (-1)) (singletonBox k1 (MkBoxInt 1)))
+       opHyp = scaleM (MkBoxInt 2) idK <+> twoKeyDiag k0 k1
        opPar = scaleM (MkBoxInt 3) idK <+> scaleM (MkBoxInt 2) sK <+> scaleM (MkBoxInt 2) jK
        opInv = jK
        opSng = idK <+> sK
@@ -338,7 +337,7 @@ public export
       (map (classifyPlaneOn (k0, k1)) [opEll, opHyp, opPar, opInv, opSng] ==
         [ EllipticSpatialRotation, HyperbolicLorentzBoost, ParabolicNullRotation
         , InvolutionHalfTurn, SingularNullRotor ]) &&
-      (composeNested (diagEmbedNested zK) (diagEmbedNested zK) == idK)) = True
+      (composeNested (twoKeyDiag k0 k1) (twoKeyDiag k0 k1) == idK)) = True
 prfGeneralDetAndPlanarClassification = Refl
 
 ||| Coordinate-free `Z_2` bipartite sectoring (`filterNestedBox` collapsing to `partitionDiagOffNested`

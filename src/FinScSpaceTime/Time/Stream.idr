@@ -188,8 +188,7 @@ Show a => Show (SolidifiedStream a) where
     ", stats=" ++ show s.streamStats ++ ")"
 
 public export
-ssFreezeTick, ssYieldsUsed, ssStepsUsed, ssSkipsUsed, ssRemSteps : SolidifiedStream a -> Nat
-ssFreezeTick s = boxToNat (lookupBox FreezeTick s.streamStats)
+ssYieldsUsed, ssStepsUsed, ssSkipsUsed, ssRemSteps : SolidifiedStream a -> Nat
 ssYieldsUsed s = boxToNat (lookupBox YieldsUsed s.streamStats)
 ssStepsUsed  s = boxToNat (lookupBox StepsUsed  s.streamStats)
 ssSkipsUsed  s = boxToNat (lookupBox SkipsUsed  s.streamStats)

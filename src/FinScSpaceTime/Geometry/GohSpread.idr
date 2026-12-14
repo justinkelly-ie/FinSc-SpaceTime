@@ -2,6 +2,8 @@ module FinScSpaceTime.Geometry.GohSpread
 
 import Data.Nat
 import FinScBox
+import FinScSpaceTime.Time.Horizon
+import FinScSpaceTime.Time.Stream
 
 %default total
 
@@ -76,6 +78,19 @@ public export
 gohDivisorFactors : Nat -> RecBox BoxInt
 gohDivisorFactors n =
   foldBox (\_, psi, acc => acc <+> wrapRecBox psi) emptyRecBox (gohDivisorBox n)
+
+||| Streams irreducible Cigler-Herbig spread polynomial factors `Psi_d(x)` across ticks `d = 1..n`.
+public export
+streamGohDivisorFactors : (n : Nat) -> Stream OpenFuture PolyNumber
+streamGohDivisorFactors n = streamNatBox n (gohDivisorBox n)
+
+||| Freezes `streamGohDivisorFactors n` via Cauchy multiplication (`*`) under `selfBoundOfRecBox (spreadZ n)`.
+public export
+freezeGohSpreadStream : (n : Nat) -> (PolyNumber, Nat, Nat, Nat, StreamFreezeReason)
+freezeGohSpreadStream n =
+  let (yBound, sBudget) = selfBoundOfRecBox (spreadZ n)
+      relic = freezeStreamWith yBound sBudget (*) 1 (streamGohDivisorFactors n)
+  in (relic.relicState, yBound.boundSteps, ssYieldsUsed relic, ssStepsUsed relic, relic.freezeReason)
 
 ||| Compile-time `QTT 0` check verifying `spreadZ` and `gohPsiFactor` instances satisfy `isPolyNumber`.
 public export

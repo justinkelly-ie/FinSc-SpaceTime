@@ -76,34 +76,13 @@ commKey1 : Configuration
 commKey1 = wrapRecBox emptyRecBox
 
 public export
-twoKeyId, twoKeyDiag, twoKeySwap, twoKeySkew : Ord k => k -> k -> Box (Box BoxInt k) k
-twoKeyId   k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox k1 k1 (MkBoxInt 1)
-twoKeyDiag k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox k1 k1 (MkBoxInt (-1))
-twoKeySwap k0 k1 = setMirroredEdge id        k0 k1 (MkBoxInt 1)    BoxLeaf
-twoKeySkew k0 k1 = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
-
-||| Exact half-commutator `tdiv2Box ([A, B])` over any nested `Box` operator space.
-public export
-halfCommutatorNested : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k -> Box (Box BoxInt k) k
-halfCommutatorNested a b =
-  mapPruneNestedBox tdiv2Box (subM (composeNested a b) (composeNested b a))
-
-public export
-commId4, commGenX, commGenY, commGenZ :
-  Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
-commId4  = kroneckerNested (twoKeyId FZ (FS FZ)) (twoKeyId FZ (FS FZ))
-commGenX = kroneckerNested (negM (twoKeySkew FZ (FS FZ))) (twoKeyDiag FZ (FS FZ))
-commGenY = kroneckerNested (twoKeyId FZ (FS FZ)) (twoKeySkew FZ (FS FZ))
-commGenZ = kroneckerNested (twoKeySkew FZ (FS FZ)) (twoKeySwap FZ (FS FZ))
-
-public export
 axisToCommGen :
   Configuration ->
   Maybe (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2))
 axisToCommGen k =
-  if k == axisAtom 0 then Just commGenX
-  else if k == axisAtom 1 then Just commGenY
-  else if k == axisAtom 2 then Just commGenZ
+  if k == axisAtom 0 then Just commGen0
+  else if k == axisAtom 1 then Just commGen1
+  else if k == axisAtom 2 then Just commGen2
   else Nothing
 
 public export
@@ -111,9 +90,9 @@ commGenToAxis :
   Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2) ->
   Maybe Configuration
 commGenToAxis g =
-  if g == commGenX || g == negM commGenX then Just (axisAtom 0)
-  else if g == commGenY || g == negM commGenY then Just (axisAtom 1)
-  else if g == commGenZ || g == negM commGenZ then Just (axisAtom 2)
+  if g == commGen0 || g == negM commGen0 then Just (axisAtom 0)
+  else if g == commGen1 || g == negM commGen1 then Just (axisAtom 1)
+  else if g == commGen2 || g == negM commGen2 then Just (axisAtom 2)
   else Nothing
 
 ||| Computes the next orthogonal generator axis via live `composeNested` commutators over the 2-key basis.
@@ -130,7 +109,7 @@ nextCommutatorAxis hasDualSector activeAxes =
            then Nothing
            else if halfCommutatorNested (twoKeySkew commKey0 commKey1) (twoKeyDiag commKey0 commKey1) ==
                    twoKeySwap commKey0 commKey1
-                  then if g0 == commGenX then Just (axisAtom 1) else Just (axisAtom 0)
+                  then if g0 == commGen0 then Just (axisAtom 1) else Just (axisAtom 0)
                   else Nothing
        _    => firstMissingFromComm gens
   where
@@ -306,7 +285,7 @@ redMetric = diagEmbedNested (tabulateFinBox (\i => case i of FZ => 1; FS _ => -1
 ||| Planar Null (Green) metric `[[0, 1], [1, 0]]` (`Q_g = 2 dx dy`).
 public export
 greenMetric : Box (Box BoxInt (Fin 2)) (Fin 2)
-greenMetric = setMirroredEdge id FZ (FS FZ) 1 BoxLeaf
+greenMetric = twoKeySwap FZ (FS FZ)
 
 ||| Squaring helper keeping polynomial expressions compact.
 public export
@@ -418,16 +397,16 @@ prfThreeFoldQuadreaUniversal = Refl
 
 public export
 0 prfCommutatorClosesAtThree :
-  ( (FinScSpaceTime.Geometry.Affine.halfCommutatorNested
-       (FinScSpaceTime.Geometry.Affine.twoKeySkew FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1)
-       (FinScSpaceTime.Geometry.Affine.twoKeyDiag FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) ==
-       FinScSpaceTime.Geometry.Affine.twoKeySwap FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) &&
-    (FinScBox.NestedBox.composeNested FinScSpaceTime.Geometry.Affine.commGenX FinScSpaceTime.Geometry.Affine.commGenX == FinScBox.Interfaces.negM FinScSpaceTime.Geometry.Affine.commId4) &&
-    (FinScBox.NestedBox.composeNested FinScSpaceTime.Geometry.Affine.commGenY FinScSpaceTime.Geometry.Affine.commGenY == FinScBox.Interfaces.negM FinScSpaceTime.Geometry.Affine.commId4) &&
-    (FinScBox.NestedBox.composeNested FinScSpaceTime.Geometry.Affine.commGenZ FinScSpaceTime.Geometry.Affine.commGenZ == FinScBox.Interfaces.negM FinScSpaceTime.Geometry.Affine.commId4) &&
-    (FinScSpaceTime.Geometry.Affine.halfCommutatorNested FinScSpaceTime.Geometry.Affine.commGenX FinScSpaceTime.Geometry.Affine.commGenY == FinScSpaceTime.Geometry.Affine.commGenZ) &&
-    (FinScSpaceTime.Geometry.Affine.halfCommutatorNested FinScSpaceTime.Geometry.Affine.commGenY FinScSpaceTime.Geometry.Affine.commGenZ == FinScSpaceTime.Geometry.Affine.commGenX) &&
-    (FinScSpaceTime.Geometry.Affine.halfCommutatorNested FinScSpaceTime.Geometry.Affine.commGenZ FinScSpaceTime.Geometry.Affine.commGenX == FinScSpaceTime.Geometry.Affine.commGenY) &&
+  ( (FinScBox.NestedBox.halfCommutatorNested
+       (FinScBox.NestedBox.twoKeySkew FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1)
+       (FinScBox.NestedBox.twoKeyDiag FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) ==
+       FinScBox.NestedBox.twoKeySwap FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) &&
+    (FinScBox.NestedBox.composeNested FinScBox.NestedBox.commGen0 FinScBox.NestedBox.commGen0 == FinScBox.Interfaces.negM FinScBox.NestedBox.commId4) &&
+    (FinScBox.NestedBox.composeNested FinScBox.NestedBox.commGen1 FinScBox.NestedBox.commGen1 == FinScBox.Interfaces.negM FinScBox.NestedBox.commId4) &&
+    (FinScBox.NestedBox.composeNested FinScBox.NestedBox.commGen2 FinScBox.NestedBox.commGen2 == FinScBox.Interfaces.negM FinScBox.NestedBox.commId4) &&
+    (FinScBox.NestedBox.halfCommutatorNested FinScBox.NestedBox.commGen0 FinScBox.NestedBox.commGen1 == FinScBox.NestedBox.commGen2) &&
+    (FinScBox.NestedBox.halfCommutatorNested FinScBox.NestedBox.commGen1 FinScBox.NestedBox.commGen2 == FinScBox.NestedBox.commGen0) &&
+    (FinScBox.NestedBox.halfCommutatorNested FinScBox.NestedBox.commGen2 FinScBox.NestedBox.commGen0 == FinScBox.NestedBox.commGen1) &&
     (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis False (FinScSpaceTime.Geometry.Affine.baseAxesN 1) == Nothing) &&
     (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 1) == Just (FinScSpaceTime.Geometry.Affine.axisAtom 1)) &&
     (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 2) == Just (FinScSpaceTime.Geometry.Affine.axisAtom 2)) &&

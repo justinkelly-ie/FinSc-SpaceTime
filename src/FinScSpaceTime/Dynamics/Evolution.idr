@@ -281,10 +281,10 @@ stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
       Box (Box BoxInt k) k ->
       Box (Box BoxInt k) k
     applyLinkExchangeTriple qt posA posB pA pB uOld pol =
-      let res = exchangeQuadraticTriple qt pA pB uOld
-          w1  = if res.valA /= pA then setNestedBox posA posA res.valA pol else pol
-          w2  = if res.valB /= pB then setNestedBox posB posB res.valB w1  else w1
-      in if res.valU /= uOld then setMirroredEdge negWeight posA posB res.valU w2 else w2
+      let (vA, vB, vU) = exchangeQuadraticTriple qt pA pB uOld
+          w1           = if vA /= pA then setNestedBox posA posA vA pol else pol
+          w2           = if vB /= pB then setNestedBox posB posB vB w1  else w1
+      in if vU /= uOld then setMirroredEdge negWeight posA posB vU w2 else w2
 
     applyOrthoRedirect :
       QuadraticTriple ->
@@ -445,10 +445,7 @@ prfQuadranceBoxTotalMass = Refl
 
 public export
 0 prfBondFluxCausesDipoleSplit :
-  (let r  = FinScBox.QuadraticExchange.exchangeQuadratic 8 0 0 65
-       a1 = r.valA
-       b1 = r.valB
-       u1 = r.valU
+  (let (a1, b1, u1) = FinScBox.QuadraticExchange.exchangeQuadratic 8 0 0 65
    in (a1 == (-8)) && (b1 == 8) && (u1 == 63) &&
       (a1 + b1 == 0) &&
       (2 * (a1 * a1 + b1 * b1) + u1 * u1 == 4225)) = True
@@ -474,13 +471,10 @@ prfGohSubTickTriple = Refl
 
 public export
 0 prfExchangeQuadraticResonance :
-  (let r1 = FinScBox.QuadraticExchange.exchangeQuadratic 8 8 0 24
-       r2 = FinScBox.QuadraticExchange.exchangeQuadratic 8 0 8 (-24)
-       a1 = r1.valA
-       b1 = r1.valB
-       u1 = r1.valU
+  (let (a1, b1, u1) = FinScBox.QuadraticExchange.exchangeQuadratic 8 8 0 24
+       (a2, b2, u2) = FinScBox.QuadraticExchange.exchangeQuadratic 8 0 8 (-24)
        q0 = 2 * (8 * 8) + 24 * 24
        q1 = 2 * (a1 * a1 + b1 * b1) + u1 * u1
    in (a1 + b1 == 8) && (q1 <= q0) &&
-      (r2.valA == r1.valB) && (r2.valB == r1.valA) && (r2.valU == negate u1)) = True
+      (a2 == b1) && (b2 == a1) && (u2 == negate u1)) = True
 prfExchangeQuadraticResonance = Refl
