@@ -26,6 +26,20 @@ public export
 0 prfElementaryPolarityTwo : FinScSpaceTime.Time.Horizon.elementaryPolarityCount = 2
 prfElementaryPolarityTwo = Refl
 
+||| Intrinsic 2-key product sub-tick count (`2 * 2 = 4`) derived from `elementaryPolarityCount`.
+public export
+gohSubTicks : Nat
+gohSubTicks = elementaryPolarityCount * elementaryPolarityCount
+
+||| Intrinsic sub-tick Pythagorean generator `4 * 2 = 8` (`(63, 16, 65)`), subdividing `(3, 4, 5)` (`m = 2`) across `gohSubTicks`.
+public export
+gohBaseGenerator : BoxInt
+gohBaseGenerator = cast (gohSubTicks * elementaryPolarityCount)
+
+public export
+0 prfGohSubTicksFour : FinScSpaceTime.Time.Horizon.gohSubTicks = 4
+prfGohSubTicksFour = Refl
+
 ||| First-class constructivist Goh yield bound.
 public export
 record GohBound where

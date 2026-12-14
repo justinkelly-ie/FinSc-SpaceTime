@@ -181,14 +181,137 @@ rootActivePeelWork root =
           root
   in totalL1RecBox dipoles + fastPeelWorkRecBox active
 
+||| Sums `abs mult` of Shape 5 `mkLocalizedKey` frozen relics grouped by their stamped axis `pay`.
+public export
+relicL1ByAxis : Configuration -> Box BoxInt Configuration
+relicL1ByAxis =
+  foldRecBox
+    (\entry, mult, acc =>
+       case unpackLocalizedKey entry of
+         Just (_, pay) => addAtKeyBox pay (abs mult) acc
+         Nothing       => acc)
+    BoxLeaf
+
+||| Total site self-quadrance `sum (2 * w^2)` carried by Shape 5 `mkLocalizedKey` frozen relics in `root`.
+public export
+relicSelfQuadrance : Configuration -> BoxInt
+relicSelfQuadrance =
+  foldRecBox
+    (\entry, mult, acc =>
+       case unpackLocalizedKey entry of
+         Just _  => acc + 2 * mult * mult
+         Nothing => acc)
+    0
+
+||| Rest-mass gravitational load source `2 * mult^2` at `(pos, pos)` for Shape 5 `mkLocalizedKey` relics.
+public export
+relicQuadranceBox : Configuration -> Box (Box BoxInt Configuration) Configuration
+relicQuadranceBox =
+  foldRecBox
+    (\entry, mult, acc =>
+       case unpackLocalizedKey entry of
+         Just (pos, _) => if isSiteKey pos then addAtNestedBox pos pos (2 * mult * mult) acc else acc
+         Nothing       => acc)
+    BoxLeaf
+
+||| All emergent spatial axis atoms active across field polarity, Shape 5 relic sites, and stamped relic axes.
+public export
+rootEmergentAxes : Configuration -> Box BoxInt Configuration
+rootEmergentAxes root =
+  let (kept, st) = unpackRootToEvolutionState root
+      fromPol    = activeAxisAtomsOf (recBoxBasis 0) (polarityBox st)
+      fromRelAx  = relicL1ByAxis kept
+      fromRelPos = foldRecBox
+                     (\entry, _, acc =>
+                        case unpackLocalizedKey entry of
+                          Just (pos, _) => acc <+> siteAxisAtoms pos
+                          Nothing       => acc)
+                     BoxLeaf
+                     kept
+  in supportBox (fromPol <+> fromRelAx <+> fromRelPos)
+
+||| Exothermic (`dQ_rel <= dQ_act`) binary `tdiv2Box` Shape 5 condensation across both
+||| opposing site dipoles (`pA * pB < 0`) and congested edge flux (`|u| >= 2`) once `3+1D` closes.
+public export
+condenseClosedBondShape5 :
+  Configuration ->
+  Configuration ->
+  Configuration ->
+  Box (Box BoxInt Configuration) Configuration ->
+  Configuration ->
+  (Box (Box BoxInt Configuration) Configuration, Configuration)
+condenseClosedBondShape5 axKey posA posB pol0 kept0 =
+  let keyA  = mkLocalizedKey posA axKey
+      keyB  = mkLocalizedKey posB axKey
+      curPA = lookupNestedBox posA posA pol0
+      curPB = lookupNestedBox posB posB pol0
+      (pol1, kept1) =
+        if curPA * curPB < 0
+          then let magA  = abs curPA
+                   magB  = abs curPB
+                   dpMag = tdiv2Box (if magA <= magB then magA else magB)
+               in if dpMag <= 0
+                    then (pol0, kept0)
+                    else let dp    = if curPA > 0 then dpMag else negate dpMag
+                             nPA   = curPA - dp
+                             nPB   = curPB + dp
+                             dQAct = 2 * (curPA * curPA + curPB * curPB) - 2 * (nPA * nPA + nPB * nPB)
+                             wA    = lookupRecBox keyA kept0
+                             wB    = lookupRecBox keyB kept0
+                             dQRel = 2 * ((wA + dp) * (wA + dp) - wA * wA) +
+                                     2 * ((wB - dp) * (wB - dp) - wB * wB)
+                         in if dQRel <= dQAct
+                              then ( setNestedBox posB posB nPB (setNestedBox posA posA nPA pol0)
+                                   , kept0 <+> scaleM dp (balancedDipoleRecBox keyA keyB) )
+                              else (pol0, kept0)
+          else (pol0, kept0)
+      curU = lookupNestedBox posA posB pol1
+  in if abs curU >= 2
+       then let du    = tdiv2Box curU
+                remU  = curU - du
+                dQAct = curU * curU - remU * remU
+                wA    = lookupRecBox keyA kept1
+                wB    = lookupRecBox keyB kept1
+                dQRel = 2 * ((wA + du) * (wA + du) - wA * wA) +
+                        2 * ((wB - du) * (wB - du) - wB * wB)
+            in if dQRel <= dQAct
+                 then ( setMirroredEdge negWeight posA posB remU pol1
+                      , kept1 <+> scaleM du (balancedDipoleRecBox keyA keyB) )
+                 else (pol1, kept1)
+       else (pol1, kept1)
+
+||| Unified Model B universal evolution sweep with automatic exothermic Shape 5 condensation in closed `3+1D`.
+public export
+stepHereditaryPair :
+  (minDim : Nat) ->
+  (EvolutionState Configuration, Configuration) ->
+  (EvolutionState Configuration, Configuration, (Nat, Nat))
+stepHereditaryPair minDim (st, kept) =
+  stepDynamicsWithHook (recBoxBasis minDim) (relicQuadranceBox kept) condenseClosedBondShape5 (st, kept)
+
 ||| Model B multi-sweep closed dispatcher unpacking `root` once, running `steps` sweeps, and repacking once.
 public export
-stepHereditaryStepsWithRoot : (minDim, steps : Nat) -> DynamicsParams -> Configuration -> Configuration
-stepHereditaryStepsWithRoot _      Z     _      root = root
-stepHereditaryStepsWithRoot minDim steps params root =
-  let (kept, st0) = unpackRootToEvolutionState root
-      stF         = stepDynamicsStepsWith (recBoxBasis minDim) steps params st0
-  in packEvolutionStateToRoot kept stF
+stepHereditaryStepsRoot : (minDim, steps : Nat) -> Configuration -> Configuration
+stepHereditaryStepsRoot _      Z     root = root
+stepHereditaryStepsRoot minDim steps root =
+  let (kept0, st0) = unpackRootToEvolutionState root
+      (stF, keptF) = iterateN steps (\(s, k) => let (s1, k1, _) = stepHereditaryPair minDim (s, k) in (s1, k1)) (st0, kept0)
+  in packEvolutionStateToRoot keptF stF
+
+export
+stepHereditarySteps :
+  (minDim, steps : Nat) ->
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditarySteps minDim steps =
+  updateClosedWith (\_, root => stepHereditaryStepsRoot minDim steps root)
+
+export
+stepHereditary :
+  (minDim : Nat) ->
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditary minDim = stepHereditarySteps minDim 1
 
 public export
 checkTagFreePackUnpackRoundTrip : Bool
@@ -240,120 +363,6 @@ injectHereditaryState :
   App1 e (ClosedBox () Configuration)
 injectHereditaryState delta =
   updateClosedWith (\_, root => root <+> packEvolutionStateToRoot emptyRecBox delta)
-
-||| Evaluates `steps` blind local evolution sweeps directly inside `root : Configuration`.
-export
-stepHereditaryStepsWith :
-  (minDim, steps : Nat) ->
-  DynamicsParams ->
-  (1 u : ClosedBox () Configuration) ->
-  App1 e (ClosedBox () Configuration)
-stepHereditaryStepsWith minDim steps params =
-  updateClosedWith (\_, root => stepHereditaryStepsWithRoot minDim steps params root)
-
-||| Blind local evolution step directly inside `root : Configuration` under explicit `DynamicsParams` and `minDim`.
-export
-stepHereditaryWith :
-  (minDim : Nat) ->
-  DynamicsParams ->
-  (1 u : ClosedBox () Configuration) ->
-  App1 e (ClosedBox () Configuration)
-stepHereditaryWith minDim = stepHereditaryStepsWith minDim 1
-
-||| Peels a local zero-sum fraction `1 / relicDiv` of opposing dipole polarity (`pA * pB < 0`)
-||| on congested active links (`linkLoadSum >= lagDiv`) out of active `Pol` into inert Shape 5
-||| `mkLocalizedKey` relics stamped with the axis `axKey`, preserving `totalMassRecBox == 0`
-||| and strictly reducing active quadrance.
-public export
-relicCooledBonds :
-  (minDim   : Nat) ->
-  (relicDiv : BoxInt) ->
-  DynamicsParams ->
-  (Configuration, EvolutionState Configuration) ->
-  (Configuration, EvolutionState Configuration)
-relicCooledBonds minDim relicDiv params (kept0, st) =
-  if relicDiv <= 0 || params.dpLagDiv <= 0 || isZero st
-    then (kept0, st)
-    else
-      let pol0    = polarityBox st
-          loadM   = loadBox st
-          axesBox = activeAxisAtomsOf (recBoxBasis minDim) pol0
-          (keptF, polF) =
-            foldBox
-              (\axKey, _, acc =>
-                 let stepDir = wrapRecBox axKey
-                 in foldNestedBox
-                      (\a, b, _, (kAcc, pAcc) =>
-                         if a /= b
-                           then (kAcc, pAcc)
-                           else
-                             let posB = a <+> stepDir
-                                 pA   = lookupNestedBox a a pAcc
-                                 pB   = lookupNestedBox posB posB pAcc
-                             in if (pA * pB < 0) && (linkLoadSum loadM a posB >= params.dpLagDiv)
-                                  then
-                                    let magA  = abs pA
-                                        magB  = abs pB
-                                        m     = if magA <= magB then magA else magB
-                                        dpMag = tdivPosBox m relicDiv
-                                    in if dpMag <= 0
-                                         then (kAcc, pAcc)
-                                         else
-                                           let dp     = if pA > 0 then dpMag else negate dpMag
-                                               pNext  = setNestedBox posB posB (pB + dp)
-                                                          (setNestedBox a a (pA - dp) pAcc)
-                                               rDelta = scaleM dp
-                                                          (balancedDipoleRecBox
-                                                             (mkLocalizedKey a axKey)
-                                                             (mkLocalizedKey posB axKey))
-                                           in (kAcc <+> rDelta, pNext)
-                                  else (kAcc, pAcc))
-                      acc
-                      pol0)
-              (kept0, pol0)
-              axesBox
-      in (keptF, mkEvolutionState polF loadM (throttleBox st))
-
-public export
-stepHereditaryRelicRoot : (minDim : Nat) -> (relicDiv : BoxInt) -> DynamicsParams -> Configuration -> Configuration
-stepHereditaryRelicRoot minDim relicDiv params root =
-  let (kept0, st0)  = unpackRootToEvolutionState root
-      st1           = fst (stepDynamicsWith (recBoxBasis minDim) params st0)
-      (kept1, st1') = relicCooledBonds minDim relicDiv params (kept0, st1)
-  in packEvolutionStateToRoot kept1 st1'
-
-||| Blind local evolution step with Shape 5 flow relicing (`1 / relicDiv`) directly inside `ClosedBox () Configuration`.
-export
-stepHereditaryRelicWith :
-  (minDim   : Nat) ->
-  (relicDiv : BoxInt) ->
-  DynamicsParams ->
-  (1 u : ClosedBox () Configuration) ->
-  App1 e (ClosedBox () Configuration)
-stepHereditaryRelicWith minDim relicDiv params =
-  updateClosedWith (\_, root => stepHereditaryRelicRoot minDim relicDiv params root)
-
-||| Sums `abs mult` of Shape 5 `mkLocalizedKey` frozen relics grouped by their stamped axis `pay`.
-public export
-relicL1ByAxis : Configuration -> Box BoxInt Configuration
-relicL1ByAxis =
-  foldRecBox
-    (\entry, mult, acc =>
-       case unpackLocalizedKey entry of
-         Just (_, pay) => addAtKeyBox pay (abs mult) acc
-         Nothing       => acc)
-    BoxLeaf
-
-||| Total site self-quadrance `sum (2 * w^2)` carried by Shape 5 `mkLocalizedKey` frozen relics in `root`.
-public export
-relicSelfQuadrance : Configuration -> BoxInt
-relicSelfQuadrance =
-  foldRecBox
-    (\entry, mult, acc =>
-       case unpackLocalizedKey entry of
-         Just _  => acc + 2 * mult * mult
-         Nothing => acc)
-    0
 
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME QTT 0 DISJOINT-SHAPE & ZERO-SUM THEOREMS

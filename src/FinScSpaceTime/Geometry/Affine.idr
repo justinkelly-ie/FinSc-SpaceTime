@@ -64,6 +64,99 @@ unpackEdgeKey m = do
   if isSiteKey a && isSiteKey d && a /= d then Just (a, d) else Nothing
 
 --------------------------------------------------------------------------------
+-- 1B. TWO-KEY HEREDITARY COMMUTATOR CLOSURE (`([], [[]])`, 2^2 - 1 = 3 AXES)
+--------------------------------------------------------------------------------
+
+public export
+commKey0 : Configuration
+commKey0 = emptyRecBox
+
+public export
+commKey1 : Configuration
+commKey1 = wrapRecBox emptyRecBox
+
+public export
+twoKeyId, twoKeyDiag, twoKeySwap, twoKeySkew : Ord k => k -> k -> Box (Box BoxInt k) k
+twoKeyId   k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox k1 k1 (MkBoxInt 1)
+twoKeyDiag k0 k1 = singletonNestedBox k0 k0 (MkBoxInt 1) <+> singletonNestedBox k1 k1 (MkBoxInt (-1))
+twoKeySwap k0 k1 = setMirroredEdge id        k0 k1 (MkBoxInt 1)    BoxLeaf
+twoKeySkew k0 k1 = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
+
+||| Exact half-commutator `tdiv2Box ([A, B])` over any nested `Box` operator space.
+public export
+halfCommutatorNested : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k -> Box (Box BoxInt k) k
+halfCommutatorNested a b =
+  mapPruneNestedBox tdiv2Box (subM (composeNested a b) (composeNested b a))
+
+public export
+commId4, commGenX, commGenY, commGenZ :
+  Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
+commId4  = kroneckerNested (twoKeyId FZ (FS FZ)) (twoKeyId FZ (FS FZ))
+commGenX = kroneckerNested (negM (twoKeySkew FZ (FS FZ))) (twoKeyDiag FZ (FS FZ))
+commGenY = kroneckerNested (twoKeyId FZ (FS FZ)) (twoKeySkew FZ (FS FZ))
+commGenZ = kroneckerNested (twoKeySkew FZ (FS FZ)) (twoKeySwap FZ (FS FZ))
+
+public export
+axisToCommGen :
+  Configuration ->
+  Maybe (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2))
+axisToCommGen k =
+  if k == axisAtom 0 then Just commGenX
+  else if k == axisAtom 1 then Just commGenY
+  else if k == axisAtom 2 then Just commGenZ
+  else Nothing
+
+public export
+commGenToAxis :
+  Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2) ->
+  Maybe Configuration
+commGenToAxis g =
+  if g == commGenX || g == negM commGenX then Just (axisAtom 0)
+  else if g == commGenY || g == negM commGenY then Just (axisAtom 1)
+  else if g == commGenZ || g == negM commGenZ then Just (axisAtom 2)
+  else Nothing
+
+||| Computes the next orthogonal generator axis via live `composeNested` commutators over the 2-key basis.
+||| Returns `Nothing` once all `2^2 - 1 = 3` spatial generators `{X, Y, Z}` are closed.
+public export
+nextCommutatorAxis : (hasDualSector : Bool) -> Box BoxInt Configuration -> Maybe Configuration
+nextCommutatorAxis hasDualSector activeAxes =
+  let gens : List (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2))
+      gens = foldBox (\axK, _, acc => maybe acc (Prelude.(::) `flip` acc) (axisToCommGen axK)) Prelude.Nil activeAxes
+  in case gens of
+       []   => Nothing
+       [g0] =>
+         if not hasDualSector
+           then Nothing
+           else if halfCommutatorNested (twoKeySkew commKey0 commKey1) (twoKeyDiag commKey0 commKey1) ==
+                   twoKeySwap commKey0 commKey1
+                  then if g0 == commGenX then Just (axisAtom 1) else Just (axisAtom 0)
+                  else Nothing
+       _    => firstMissingFromComm gens
+  where
+    firstMissingFromComm :
+      List (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)) ->
+      Maybe Configuration
+    firstMissingFromComm []        = Nothing
+    firstMissingFromComm (g :: gs) =
+      case findMissingPair g gs of
+        Just axNew => Just axNew
+        Nothing    => firstMissingFromComm gs
+      where
+        findMissingPair :
+          Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2) ->
+          List (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)) ->
+          Maybe Configuration
+        findMissingPair _ []        = Nothing
+        findMissingPair a (b :: bs) =
+          case commGenToAxis (halfCommutatorNested a b) of
+            Just axNew =>
+              if boxIsZero (lookupBox axNew activeAxes)
+                then Just axNew
+                else findMissingPair a bs
+            Nothing => findMissingPair a bs
+
+--------------------------------------------------------------------------------
 -- 2. SPARSE COORDINATE BASES (`Space n` & `(RecBox BoxInt)`)
 --------------------------------------------------------------------------------
 
@@ -322,3 +415,21 @@ public export
        ag = archimedesQuadrea (2 * x2 * y2)   (2 * x1 * y1)   (2 * dx * dy)
    in ((ab + ar) == BoxLeaf) && ((ab + ag) == BoxLeaf)) = True
 prfThreeFoldQuadreaUniversal = Refl
+
+public export
+0 prfCommutatorClosesAtThree :
+  ( (FinScSpaceTime.Geometry.Affine.halfCommutatorNested
+       (FinScSpaceTime.Geometry.Affine.twoKeySkew FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1)
+       (FinScSpaceTime.Geometry.Affine.twoKeyDiag FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) ==
+       FinScSpaceTime.Geometry.Affine.twoKeySwap FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) &&
+    (FinScBox.NestedBox.composeNested FinScSpaceTime.Geometry.Affine.commGenX FinScSpaceTime.Geometry.Affine.commGenX == FinScBox.Interfaces.negM FinScSpaceTime.Geometry.Affine.commId4) &&
+    (FinScBox.NestedBox.composeNested FinScSpaceTime.Geometry.Affine.commGenY FinScSpaceTime.Geometry.Affine.commGenY == FinScBox.Interfaces.negM FinScSpaceTime.Geometry.Affine.commId4) &&
+    (FinScBox.NestedBox.composeNested FinScSpaceTime.Geometry.Affine.commGenZ FinScSpaceTime.Geometry.Affine.commGenZ == FinScBox.Interfaces.negM FinScSpaceTime.Geometry.Affine.commId4) &&
+    (FinScSpaceTime.Geometry.Affine.halfCommutatorNested FinScSpaceTime.Geometry.Affine.commGenX FinScSpaceTime.Geometry.Affine.commGenY == FinScSpaceTime.Geometry.Affine.commGenZ) &&
+    (FinScSpaceTime.Geometry.Affine.halfCommutatorNested FinScSpaceTime.Geometry.Affine.commGenY FinScSpaceTime.Geometry.Affine.commGenZ == FinScSpaceTime.Geometry.Affine.commGenX) &&
+    (FinScSpaceTime.Geometry.Affine.halfCommutatorNested FinScSpaceTime.Geometry.Affine.commGenZ FinScSpaceTime.Geometry.Affine.commGenX == FinScSpaceTime.Geometry.Affine.commGenY) &&
+    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis False (FinScSpaceTime.Geometry.Affine.baseAxesN 1) == Nothing) &&
+    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 1) == Just (FinScSpaceTime.Geometry.Affine.axisAtom 1)) &&
+    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 2) == Just (FinScSpaceTime.Geometry.Affine.axisAtom 2)) &&
+    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 3) == Nothing) ) = True
+prfCommutatorClosesAtThree = Refl

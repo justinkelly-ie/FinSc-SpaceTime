@@ -4,101 +4,14 @@ import FinScBox
 import FinScSpaceTime.Time.Horizon
 import FinScSpaceTime.Time.Stream
 import public FinScSpaceTime.Geometry.Affine
+import FinScSpaceTime.Geometry.GohSpread
 
 %default total
 
 --------------------------------------------------------------------------------
--- 1. DYNAMICS PARAMETERS, EVOLUTION STATE & DERIVED QUADRANCE REDUCTIONS
+-- 1. EVOLUTION STATE & DERIVED QUADRANCE REDUCTIONS
 --------------------------------------------------------------------------------
 
-public export
-data StepMode
-  = ModeLinear
-  | ModeFactor Nat Nat
-  | ModeNucleate Nat Nat
-
-public export
-Eq StepMode where
-  ModeLinear         == ModeLinear         = True
-  (ModeFactor a b)   == (ModeFactor c d)   = a == c && b == d
-  (ModeNucleate a b) == (ModeNucleate c d) = a == c && b == d
-  _                  == _                  = False
-
-public export
-Show StepMode where
-  show ModeLinear         = "ModeLinear"
-  show (ModeFactor a b)   = "ModeFactor(" ++ show a ++ ", " ++ show b ++ ")"
-  show (ModeNucleate a b) = "ModeNucleate(" ++ show a ++ ", " ++ show b ++ ")"
-
-||| Parameter bundle governing local quadratic exchange, 1-hop load propagation, and Bresenham throttling:
-||| - `dpMode`       : `ModeLinear` (`dpLagDiv = 0`) or `ModeFactor outerPasses innerTicks`
-||| - `dpGenM0`      : Base Pythagorean generator `m_0 >= 2` (canonical `7` -> `(48, 14, 50)`)
-||| - `dpLagDiv`     : Interaction-load threshold divisor (`<= 0` disables load accumulation)
-||| - `dpLoadCutDiv` : Causal load truncation divisor relative to `dpLagDiv` (canonical `16`)
-||| - `dpDecayNum`   : 1-hop retarded load retention numerator (canonical `7`)
-||| - `dpDecayDen`   : 1-hop retarded load retention denominator (canonical `32`)
-||| - `dpLinkCoup`   : Off-diagonal link-quadrance load coupling weight (canonical `1`)
-public export
-record DynamicsParams where
-  constructor MkDynamicsParams
-  dpMode       : StepMode
-  dpGenM0      : BoxInt
-  dpLagDiv     : BoxInt
-  dpLoadCutDiv : BoxInt
-  dpDecayNum   : BoxInt
-  dpDecayDen   : BoxInt
-  dpLinkCoup   : BoxInt
-
-public export
-Eq DynamicsParams where
-  a == b =
-    a.dpMode == b.dpMode &&
-    a.dpGenM0 == b.dpGenM0 &&
-    a.dpLagDiv == b.dpLagDiv &&
-    a.dpLoadCutDiv == b.dpLoadCutDiv &&
-    a.dpDecayNum == b.dpDecayNum &&
-    a.dpDecayDen == b.dpDecayDen &&
-    a.dpLinkCoup == b.dpLinkCoup
-
-public export
-Show DynamicsParams where
-  show p =
-    "DynamicsParams(mode=" ++ show p.dpMode ++
-    ", m0=" ++ show p.dpGenM0 ++
-    ", lagDiv=" ++ show p.dpLagDiv ++
-    ", cutDiv=" ++ show p.dpLoadCutDiv ++
-    ", decay=" ++ show p.dpDecayNum ++ "/" ++ show p.dpDecayDen ++
-    ", coup=" ++ show p.dpLinkCoup ++ ")"
-
-||| Sterling recognition predicate certifying non-degenerate Pythagorean generator `dpGenM0 >= 2`,
-||| positive cutoff/decay denominators (`dpLoadCutDiv > 0`, `0 <= dpDecayNum <= dpDecayDen`, `dpDecayDen > 0`),
-||| non-negative link coupling (`dpLinkCoup >= 0`), and positive pass counts on `ModeFactor`.
-public export
-isValidDynamicsParams : DynamicsParams -> Bool
-isValidDynamicsParams p =
-  p.dpGenM0 >= 2 &&
-  p.dpLoadCutDiv > 0 &&
-  p.dpDecayDen > 0 &&
-  p.dpDecayNum >= 0 &&
-  p.dpDecayNum <= p.dpDecayDen &&
-  p.dpLinkCoup >= 0 &&
-  (case p.dpMode of
-     ModeLinear               => True
-     ModeFactor   (S _) (S _) => True
-     ModeNucleate (S _) (S _) => True
-     _                        => False)
-
-public export
-canonDynamicsParams : StepMode -> DynamicsParams
-canonDynamicsParams ModeLinear =
-  MkDynamicsParams ModeLinear 7 0 16 7 32 0
-canonDynamicsParams mode =
-  MkDynamicsParams mode 7 6000000 16 7 32 1
-
-||| Blind local evolution state over any discrete coordinate basis `k` using nested `Box`es:
-||| - `polarityBox` : diagonal site polarity + antisymmetric edge flux (`M[b][a] = -M[a][b]`)
-||| - `loadBox`     : causal 1-hop retarded interaction load (`M[b][a] = +M[a][b]`) propagating at `c = 1`
-||| - `throttleBox` : sparse integer Bresenham pacing accumulator (`M[b][a] = +M[a][b]`, pruned at `0`)
 ||| Orthogonal state channels keyed inside one nested `Box`:
 ||| - `PolChan`      : active antisymmetric flux + diagonal polarity
 ||| - `LoadChan`     : symmetric retarded 1-hop interaction load
@@ -185,7 +98,7 @@ stateActiveWork : EvolutionState k -> Nat
 stateActiveWork = foldBox (\_, chanBox, acc => acc + nestedNodeCount chanBox) 0
 
 --------------------------------------------------------------------------------
--- 4. BALANCED ZERO-SUM EXCITATIONS & BOUND DIPOLES (ND OVER `Vect n`)
+-- 2. BALANCED ZERO-SUM EXCITATIONS & BOUND DIPOLES (ND OVER `Vect n`)
 --------------------------------------------------------------------------------
 
 public export
@@ -240,24 +153,16 @@ seedEdgeFlux ax srcVec dstVec u =
   singletonBox PolChan (setMirroredEdge negWeight (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf)
 
 --------------------------------------------------------------------------------
--- 5. CAUSAL 1-HOP INTERACTION LOAD & ENDOGENOUS BRESENHAM THROTTLING
+-- 3. PARAMETER-FREE SIMPLEX RETARDED LOAD & MUTUAL INTERIOR PACING
 --------------------------------------------------------------------------------
 
 ||| Causal 1-hop symmetric quadrance nested `Box` source derived directly from `qM = quadranceOf pol`.
 public export
-activeQuadranceSource :
-  Ord k =>
-  Bool ->
-  (linkCoup : BoxInt) ->
-  (pol : Box (Box BoxInt k) k) ->
-  Box (Box BoxInt k) k
-activeQuadranceSource False _        _   = BoxLeaf
-activeQuadranceSource True  linkCoup pol =
+activeQuadranceSource : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k
+activeQuadranceSource pol =
   let (diagQ, fluxSq) = partitionDiagOffNested (quadranceOf pol)
       incU2           = scaleDivPruneBox 2 1 (contractRNested fluxSq)
-      siteSrc         = diagQ <+> diagEmbedNested incU2
-      linkSrc         = if linkCoup <= 0 then BoxLeaf else scaleM linkCoup fluxSq
-  in siteSrc <+> linkSrc
+  in diagQ <+> diagEmbedNested incU2 <+> fluxSq
 
 ||| Canonical start vertex `s` when `(a, b)` spans an undirected step along `stepDir`.
 public export
@@ -272,104 +177,92 @@ linkLoadSum : Ord k => Box (Box BoxInt k) k -> k -> k -> BoxInt
 linkLoadSum loadM posA posB =
   lookupNestedBox posA posA loadM + lookupNestedBox posB posB loadM + lookupNestedBox posA posB loadM
 
-export
-stepCausalLoadBox :
+||| Mutual retarded bond load `2 * min(retA, retB) + retAB`:
+||| strictly `0` at any vacuum frontier (`ret == 0` on either endpoint), guaranteeing `c = 1` frontier expansion.
+public export
+mutualBondLoad : Ord k => Box (Box BoxInt k) k -> k -> k -> BoxInt
+mutualBondLoad retM posA posB =
+  2 * min (lookupNestedBox posA posA retM) (lookupNestedBox posB posB retM) +
+  lookupNestedBox posA posB retM
+
+||| Simplex coordination-averaged (`1 / (2D + 1)`, `minCut = 1`) retarded load propagation at `c = 1`.
+public export
+stepRetardedLoadBox :
   Ord k =>
   MonoidCoord k =>
-  (unitSt : Box BoxInt k) ->
-  (lagDiv, loadCutDiv, decayNum, decayDen : BoxInt) ->
-  (actSrcM : Box (Box BoxInt k) k) ->
+  (unitSt  : Box BoxInt k) ->
   (oldLoad : Box (Box BoxInt k) k) ->
   Box (Box BoxInt k) k
-stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
-  if lagDiv <= 0
-    then BoxLeaf
-    else
-      let rawMin  = tdivPosBox lagDiv loadCutDiv
-          minCut  = if rawMin < 1 then 1 else rawMin
-          nbrs    : BoxInt
-          nbrs    = cast (boxNonZeroCount unitSt)
-          effNum  = if nbrs > 0 then 4 * decayNum else decayNum
-          effDen  = if nbrs > 0 then nbrs * decayDen else decayDen
-          decayed = if isZero oldLoad || effDen <= 0 || boxIsZero effNum
-                      then BoxLeaf
-                      else mulDivPruneNested effNum effDen minCut
-                             (shiftConvolveNested oldLoad unitSt)
-      in decayed <+> pruneMinNested minCut actSrcM
+stepRetardedLoadBox unitSt oldLoad =
+  let nbrs : BoxInt
+      nbrs = cast (boxNonZeroCount unitSt)
+  in if isZero oldLoad || nbrs <= 0
+       then BoxLeaf
+       else mulDivPruneNested 1 (nbrs + 1) 1 (shiftConvolveNested oldLoad unitSt)
 
-||| Local 1-hop axis atoms incident to `pos` in `pol` (strictly local, zero global scan).
-public export
-incidentAxisAtoms : Ord k => AxisBasis k -> k -> Box (Box BoxInt k) k -> Box BoxInt (RecBox BoxInt)
-incidentAxisAtoms ax pos pol =
-  supportBox $
-    siteAxisAtoms (ax.toSiteRecBox pos) <+>
-    foldMapBox (\nbr, _ => siteAxisAtoms (ax.toSiteRecBox nbr)) (lookupBox pos pol)
-
-||| Smallest positive axis atom `axisAtom d` (`d : Nat`) absent from `axes` (total by pigeonhole bound).
-public export
-firstMissingAxis : Box BoxInt (RecBox BoxInt) -> RecBox BoxInt
-firstMissingAxis axes = go (boxNonZeroCount axes) 0
-  where
-    go : Nat -> Nat -> RecBox BoxInt
-    go Z     d = axisAtom d
-    go (S k) d =
-      let axD = axisAtom d
-      in if boxIsZero (lookupBox axD axes) then axD else go k (S d)
-
-||| Blind local `StreamSkip`/`StreamYield` evolution stepper parameterized by `(outerPasses, innerTicks)`.
+||| Universal parameter-free blind local evolution sweep with optional closed-3D skip hook:
+||| - `m = gohBaseGenerator` (`8`), `subTicks = gohSubTicks` (`4`, `2^2`)
+||| - Retarded load propagated via `1 / (2D + 1)` simplex average (`stepRetardedLoadBox`)
+||| - Mutual interior pacing `mutualBondLoad retLoad posA posB` vs `qLink = 2*(pA^2 + pB^2) + u^2`
+||| - Two-key `([], [[]])` commutator axis emergence (`nextCommutatorAxis`) closing at `3+1D`
 export
-stepDynamicsCore :
+stepDynamicsWithHook :
+  {0 r : Type} ->
   GroupCoord k =>
   AxisBasis k ->
-  (nucleate : Bool) ->
-  (outerPasses, innerTicks : Nat) ->
-  (lagDiv, loadCutDiv, decayNum, decayDen, linkCoup, m0 : BoxInt) ->
-  EvolutionState k ->
-  (EvolutionState k, (Nat, Nat))
-stepDynamicsCore ax nucleate outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen linkCoup m0 st =
-  if isZero st
-    then (st, (0, 0))
+  (extraLoadSrc : Box (Box BoxInt k) k) ->
+  (onClosedSkip : Configuration -> k -> k -> Box (Box BoxInt k) k -> r -> (Box (Box BoxInt k) k, r)) ->
+  (EvolutionState k, r) ->
+  (EvolutionState k, r, (Nat, Nat))
+stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
+  if isZero st && isZero extraLoadSrc
+    then (st, aux0, (0, 0))
     else
       let pol0       = polarityBox st
           load0      = loadBox st
           thr0       = throttleBox st
-          kInt       = max 1 (cast (outerPasses * innerTicks))
-          mSub       = if lagDiv > 0 then kInt * m0 else m0
-          baseTriple = pythGeneratorTriple mSub
-          fullTriple = powQuadraticTriple innerTicks baseTriple
-          paceBudget = if lagDiv > 0 && m0 > 0 then m0 * lagDiv else 0
+          baseTriple = pythGeneratorTriple gohBaseGenerator
+          fullTriple = powQuadraticTriple gohSubTicks baseTriple
           axesBox    = activeAxisAtomsOf ax pol0
           unitSt     = activeUnitAxesFromAtoms ax axesBox
-          actSrc0    = activeQuadranceSource (lagDiv > 0) linkCoup pol0
-          newLoad    = stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrc0 load0
-          onePass    : (Box (Box BoxInt k) k, Box (Box BoxInt k) k, Nat, Nat) ->
-                       (Box (Box BoxInt k) k, Box (Box BoxInt k) k, Nat, Nat)
-          onePass =
-            sweepCheckerboard ax axesBox (\(polA, _, _, _) => polA)
-              (\axKey, posA, posB, pA, pB, uOld, (polA, thrA, yA, sA) =>
-                 let rawC  = if lagDiv <= 0 then 0 else linkLoadSum newLoad posA posB
-                     cost  = if rawC < lagDiv then 0 else rawC
-                     bal   = lookupNestedBox posA posB thrA
-                     (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
-                     thr1  = if newBal /= bal then setMirroredEdge id posA posB newBal thrA else thrA
-                     pol1  = if yCnt == 0
-                               then if nucleate && ax.allowEmergentAxes && sCnt > 0
-                                      then let localAxes = setBox axKey (MkBoxInt 1)
-                                                             (incidentAxisAtoms ax posA pol0 <+> incidentAxisAtoms ax posB pol0)
-                                               stepOrtho = ax.axisStep (firstMissingAxis localAxes)
-                                               qtSkip    = if sCnt == innerTicks then fullTriple
-                                                           else if sCnt == 1 then baseTriple
-                                                           else powQuadraticTriple sCnt baseTriple
-                                               polA1     = applyOrthoRedirect qtSkip posA stepOrtho polA
-                                           in applyOrthoRedirect qtSkip posB stepOrtho polA1
-                                      else polA
-                               else let qt = if yCnt == innerTicks then fullTriple
-                                             else if yCnt == 1 then baseTriple
-                                             else powQuadraticTriple yCnt baseTriple
-                                    in applyLinkExchangeTriple qt posA posB pA pB uOld polA
-                 in (pol1, thr1, yA + yCnt, sA + sCnt))
-      in case iterateN outerPasses onePass (pol0, thr0, 0, 0) of
-           (polF, thrF, yF, sF) => (mkEvolutionState polF newLoad thrF, (yF, sF))
+          retLoad    = stepRetardedLoadBox unitSt load0
+          newLoad    = retLoad <+> activeQuadranceSource pol0 <+> extraLoadSrc
+          initAcc    : (Box (Box BoxInt k) k, Box (Box BoxInt k) k, r, Nat, Nat)
+          initAcc    = (pol0, thr0, aux0, 0, 0)
+          getPol     : (Box (Box BoxInt k) k, Box (Box BoxInt k) k, r, Nat, Nat) -> Box (Box BoxInt k) k
+          getPol (p, _, _, _, _) = p
+      in case sweepCheckerboard ax axesBox getPol
+                (\axKey, posA, posB, pA, pB, uOld, (polA, thrA, auxA, yA, sA) =>
+                   let qLink = 2 * (pA * pA + pB * pB) + uOld * uOld
+                       cost  = mutualBondLoad retLoad posA posB
+                       bal   = lookupNestedBox posA posB thrA
+                       (yCnt, sCnt, newBal) = paceStreamSteps gohSubTicks qLink cost bal
+                       thr1  = if newBal /= bal then setMirroredEdge id posA posB newBal thrA else thrA
+                       pol1  = if yCnt == 0
+                                 then polA
+                                 else let qt = if yCnt == gohSubTicks then fullTriple
+                                               else if yCnt == 1 then baseTriple
+                                               else powQuadraticTriple yCnt baseTriple
+                                      in applyLinkExchangeTriple qt posA posB pA pB uOld polA
+                       (pol2, aux1) =
+                         if sCnt > 0 && ax.allowEmergentAxes
+                           then let hasDual = (pA /= pB) && not (boxIsZero uOld)
+                                in case nextCommutatorAxis hasDual axesBox of
+                                     Just nextAx =>
+                                       let stepOrtho = ax.axisStep nextAx
+                                           qtSkip    = if sCnt == gohSubTicks then fullTriple
+                                                       else if sCnt == 1 then baseTriple
+                                                       else powQuadraticTriple sCnt baseTriple
+                                           pol1a     = applyOrthoRedirect qtSkip posA stepOrtho pol1
+                                       in (applyOrthoRedirect qtSkip posB stepOrtho pol1a, auxA)
+                                     Nothing =>
+                                       if boxNonZeroCount axesBox >= 3
+                                         then onClosedSkip axKey posA posB pol1 auxA
+                                         else (pol1, auxA)
+                           else (pol1, auxA)
+                   in (pol2, thr1, aux1, yA + yCnt, sA + sCnt))
+                initAcc of
+           (polF, thrF, auxF, yF, sF) => (mkEvolutionState polF newLoad thrF, auxF, (yF, sF))
   where
     collectAxisLinks : k -> Box (Box BoxInt k) k -> Box BoxInt k
     collectAxisLinks stepDir pol =
@@ -447,41 +340,27 @@ stepDynamicsCore ax nucleate outerPasses innerTicks lagDiv loadCutDiv decayNum d
               acc0
               axesBox
 
-||| Evaluates one blind evolution step under explicit `DynamicsParams`.
+||| Evaluates one blind universal evolution step.
 export
-stepDynamicsWith :
-  GroupCoord k =>
-  AxisBasis k ->
-  DynamicsParams ->
-  EvolutionState k ->
-  (EvolutionState k, (Nat, Nat))
-stepDynamicsWith ax p st =
-  case p.dpMode of
-    ModeLinear         => stepDynamicsCore ax False 1  1  0          p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen 0            p.dpGenM0 st
-    ModeFactor   oP iT => stepDynamicsCore ax False oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
-    ModeNucleate oP iT => stepDynamicsCore ax True  oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
+stepDynamics : GroupCoord k => AxisBasis k -> EvolutionState k -> (EvolutionState k, (Nat, Nat))
+stepDynamics ax st =
+  let (st1, _, ys) = stepDynamicsWithHook ax BoxLeaf (\_, _, _, p, u => (p, u)) (st, ())
+  in (st1, ys)
 
-||| Evaluates `steps` consecutive blind evolution sweeps over `EvolutionState k`.
+||| Evaluates `steps` consecutive blind universal evolution sweeps over `EvolutionState k`.
 export
-stepDynamicsStepsWith :
-  GroupCoord k =>
-  AxisBasis k ->
-  Nat ->
-  DynamicsParams ->
-  EvolutionState k ->
-  EvolutionState k
-stepDynamicsStepsWith ax steps p = iterateN steps (fst . stepDynamicsWith ax p)
+stepDynamicsSteps : GroupCoord k => AxisBasis k -> Nat -> EvolutionState k -> EvolutionState k
+stepDynamicsSteps ax steps = iterateN steps (fst . stepDynamics ax)
 
 ||| Single streaming step over `EvolutionState k` charging `GohBound` only on `StreamYield`.
 export
-stepDynamicsStreamWith :
+stepDynamicsStream :
   GroupCoord k =>
   AxisBasis k ->
-  DynamicsParams ->
   EvolutionState k ->
   (StreamStep (EvolutionState k), Nat, Nat)
-stepDynamicsStreamWith ax params st =
-  let (st1, (yStep, sStep)) = stepDynamicsWith ax params st
+stepDynamicsStream ax st =
+  let (st1, (yStep, sStep)) = stepDynamics ax st
   in if yStep == 0
        then if sStep == 0
               then (StreamDone, 0, 0)
@@ -489,8 +368,7 @@ stepDynamicsStreamWith ax params st =
        else (StreamYield st1, yStep, sStep)
 
 ||| Injects any peeled `Configuration` relic key `k` (directed edge `mkEdgeKey a b` or site key `s`)
-||| directly over `AxisBasis k` with flux weight `amp` — preserving negative coordinates and 3D/ND axes
-||| with zero `(Nat, Nat, Nat)` tuple conversion.
+||| directly over `AxisBasis k` with flux weight `amp` — preserving negative coordinates and 3D/ND axes.
 public export
 injectRelicBond : GroupCoord k => AxisBasis k -> EvolutionState k -> Configuration -> BoxInt -> EvolutionState k
 injectRelicBond ax u k amp =
@@ -502,40 +380,38 @@ injectRelicBond ax u k amp =
             in (s, combine s (ax.axisStep (axisAtom 0)))
   in u <+> singletonBox PolChan (setMirroredEdge negWeight posA posB amp BoxLeaf)
 
-||| Coupled two-multiset boundary flow parameterized by `DynamicsParams`:
+||| Coupled two-multiset boundary flow under the universal dynamics law:
 ||| external reservoir `eSrc : Configuration` peels 1 bond quantum (`qAmp`, quadrance `qAmp^2`) per tick
 ||| into `u : EvolutionState k` via `viewAsAntiBox eSrc`, decoupling into closed evolution once `eSrc == []`.
 export
 stepCoupledSourceFlow :
   GroupCoord k =>
   AxisBasis k ->
-  DynamicsParams ->
   (qAmp : BoxInt) ->
   (EvolutionState k, Configuration) ->
   (StreamStep (EvolutionState k, Configuration), Nat, Nat)
-stepCoupledSourceFlow ax params qAmp (u, eSrc) =
+stepCoupledSourceFlow ax qAmp (u, eSrc) =
   let (uIn, nextSrc) =
         case viewAsAntiBox eSrc of
           EmptyVacuum       => (u, emptyRecBox)
           PopBlackBox k rst => (injectRelicBond ax u k qAmp, rst)
           PopRedBox   k rst => (injectRelicBond ax u k (negate qAmp), rst)
-      (uNext, (yStep, sStep)) = stepDynamicsWith ax params uIn
+      (uNext, (yStep, sStep)) = stepDynamics ax uIn
   in if yStep == 0 && sStep == 0 && nextSrc == emptyRecBox
        then (StreamDone, 0, 0)
        else (StreamYield (uNext, nextSrc), max 1 yStep, sStep)
 
-||| Active bidirectional coupling of two evolving `EvolutionState k` universes `(uA, uB)` under `DynamicsParams`
+||| Active bidirectional coupling of two evolving `EvolutionState k` universes `(uA, uB)`
 ||| across any `seam : Box (Box BoxInt k) k` boundary mask (`maskByNestedBox`, zero global oracle).
 export
 stepCoupledUniversePair :
   GroupCoord k =>
   AxisBasis k ->
-  DynamicsParams ->
   (seam : Box (Box BoxInt k) k) ->
   (qAmp : BoxInt) ->
   (EvolutionState k, EvolutionState k) ->
   (StreamStep (EvolutionState k, EvolutionState k), Nat, Nat)
-stepCoupledUniversePair ax params seam qAmp (uA, uB) =
+stepCoupledUniversePair ax seam qAmp (uA, uB) =
   let clampQ   = \w =>
         if w >= qAmp then qAmp
         else if w <= negate qAmp then negate qAmp
@@ -543,14 +419,14 @@ stepCoupledUniversePair ax params seam qAmp (uA, uB) =
       deltaPol = mapPruneNestedBox clampQ
                    (maskByNestedBox (subM (polarityBox uA) (polarityBox uB)) seam)
       deltaSt  = singletonBox PolChan deltaPol
-      (nA, (yA, sA)) = stepDynamicsWith ax params (subM uA deltaSt)
-      (nB, (yB, sB)) = stepDynamicsWith ax params (uB <+> deltaSt)
+      (nA, (yA, sA)) = stepDynamics ax (subM uA deltaSt)
+      (nB, (yB, sB)) = stepDynamics ax (uB <+> deltaSt)
   in if yA + yB == 0 && sA + sB == 0
        then (StreamDone, 0, 0)
        else (StreamYield (nA, nB), max 1 (yA + yB), sA + sB)
 
 --------------------------------------------------------------------------------
--- 6. COMPILE-TIME QTT 0 ALGEBRAIC INVARIANTS
+-- 4. COMPILE-TIME QTT 0 ALGEBRAIC INVARIANTS
 --------------------------------------------------------------------------------
 
 public export
@@ -569,35 +445,42 @@ prfQuadranceBoxTotalMass = Refl
 
 public export
 0 prfBondFluxCausesDipoleSplit :
-  (let r  = FinScBox.QuadraticExchange.exchangeQuadratic 7 0 0 50
+  (let r  = FinScBox.QuadraticExchange.exchangeQuadratic 8 0 0 65
        a1 = r.valA
        b1 = r.valB
        u1 = r.valU
-   in (a1 == (-7)) && (b1 == 7) && (u1 == 48) &&
+   in (a1 == (-8)) && (b1 == 8) && (u1 == 63) &&
       (a1 + b1 == 0) &&
-      (2 * (a1 * a1 + b1 * b1) + u1 * u1 == 2500)) = True
+      (2 * (a1 * a1 + b1 * b1) + u1 * u1 == 4225)) = True
 prfBondFluxCausesDipoleSplit = Refl
 
 public export
-0 prfExchangeQuadraticParam7 :
-  (let r  = FinScBox.QuadraticExchange.exchangeQuadratic 7 100 (-43) 80
-       a1 = r.valA
-       b1 = r.valB
-       u1 = r.valU
-       q0 = 2 * (100 * 100 + (-43) * (-43)) + 80 * 80
-       q1 = 2 * (a1 * a1 + b1 * b1) + u1 * u1
-   in (a1 + b1 == 57) && (q1 <= q0)) = True
-prfExchangeQuadraticParam7 = Refl
+checkGohSubTickSpreadZ4 : Bool
+checkGohSubTickSpreadZ4 =
+  let MkQuadraticTriple _ b1 r1 = pythGeneratorTriple gohBaseGenerator
+      MkQuadraticTriple _ b4 _  = powQuadraticTriple gohSubTicks (pythGeneratorTriple gohBaseGenerator)
+  in (spreadZ gohSubTicks == productRecBox (gohDivisorFactors gohSubTicks)) &&
+     (evalHomogPoly gohSubTicks (spreadZ gohSubTicks) (4 * b1 * b1) (r1 * r1) == 4 * b4 * b4)
+
+public export
+0 prfGohSubTickTriple :
+  (let t1 = FinScBox.QuadraticExchange.pythGeneratorTriple FinScSpaceTime.Time.Horizon.gohBaseGenerator
+       t4 = FinScBox.QuadraticExchange.powQuadraticTriple FinScSpaceTime.Time.Horizon.gohSubTicks t1
+   in FinScBox.QuadraticExchange.isQuadraticTriple t1 &&
+      FinScBox.QuadraticExchange.isQuadraticTriple t4 &&
+      (FinScSpaceTime.Time.Horizon.gohSubTicks == 4) &&
+      (FinScSpaceTime.Time.Horizon.gohBaseGenerator == 8)) = True
+prfGohSubTickTriple = Refl
 
 public export
 0 prfExchangeQuadraticResonance :
-  (let r1 = FinScBox.QuadraticExchange.exchangeQuadratic 7 7 0 24
-       r2 = FinScBox.QuadraticExchange.exchangeQuadratic 7 0 7 (-24)
+  (let r1 = FinScBox.QuadraticExchange.exchangeQuadratic 8 8 0 24
+       r2 = FinScBox.QuadraticExchange.exchangeQuadratic 8 0 8 (-24)
        a1 = r1.valA
        b1 = r1.valB
        u1 = r1.valU
-       q0 = 2 * (7 * 7) + 24 * 24
+       q0 = 2 * (8 * 8) + 24 * 24
        q1 = 2 * (a1 * a1 + b1 * b1) + u1 * u1
-   in (a1 + b1 == 7) && (q1 <= q0) &&
+   in (a1 + b1 == 8) && (q1 <= q0) &&
       (r2.valA == r1.valB) && (r2.valB == r1.valA) && (r2.valU == negate u1)) = True
 prfExchangeQuadraticResonance = Refl

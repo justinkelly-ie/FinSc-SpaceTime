@@ -75,13 +75,12 @@ injectFlatState :
   App1 e (ClosedBox (AxisBasis k) (EvolutionState k))
 injectFlatState delta = updateClosedWith (\_, state => state <+> delta)
 
-||| Evaluates `steps` blind local evolution sweeps under explicit `DynamicsParams`.
+||| Evaluates `steps` blind local evolution sweeps under the universal dynamics law.
 export
-stepFlatStepsWith :
+stepFlatSteps :
   GroupCoord k =>
   Nat ->
-  DynamicsParams ->
   (1 u : ClosedBox (AxisBasis k) (EvolutionState k)) ->
   App1 e (ClosedBox (AxisBasis k) (EvolutionState k))
-stepFlatStepsWith steps params =
-  updateClosedWith (\basis, state => stepDynamicsStepsWith basis steps params state)
+stepFlatSteps steps =
+  updateClosedWith (\basis, state => stepDynamicsSteps basis steps state)
