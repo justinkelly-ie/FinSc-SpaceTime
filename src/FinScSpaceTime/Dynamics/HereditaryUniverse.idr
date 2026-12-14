@@ -10,7 +10,7 @@ import FinScSpaceTime.Dynamics.ClosedUniverse
 --------------------------------------------------------------------------------
 -- 1. DISJOINT STRUCTURAL SHAPES INSIDE ONE `Configuration` (`(RecBox BoxInt)`)
 --    Five mutually disjoint structural shapes with ZERO synthetic integer tags:
---      1. Active D-Dim Vertex       : positive scalar axis atoms `{ [] : i }` (`isSiteKey`)
+--      1. Active D-Dim Vertex       : self-describing antisymmetric operator-axes (`isSiteKey`)
 --      2. Active Directed Edge      : `{ wrapRecBox posA : +1, wrapRecBox posB : -1 }` (`mkEdgeKey`)
 --      3. Causal Load Dipole        : `mkSignedWrapKey 1 loadM` (`wrapRecBox (wrapRecBox loadM)`)
 --      4. Throttle Balance Dipole   : `mkSignedWrapKey (-1) thrM` (`wrapRecBox { thrM : -1 }`)
@@ -313,6 +313,19 @@ stepHereditary :
   App1 e (ClosedBox () Configuration)
 stepHereditary minDim = stepHereditarySteps minDim 1
 
+export
+stepHereditarySteps0D :
+  (steps : Nat) ->
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditarySteps0D = stepHereditarySteps 0
+
+export
+stepHereditary0D :
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditary0D = stepHereditarySteps0D 1
+
 public export
 checkTagFreePackUnpackRoundTrip : Bool
 checkTagFreePackUnpackRoundTrip =
@@ -343,6 +356,26 @@ checkTagFreePackUnpackRoundTrip =
 export
 bootHereditary0D : App1 e (ClosedBox () Configuration)
 bootHereditary0D = bootClosedWith () emptyRecBox
+
+||| Pure `0D -> 1D` vacuum split (`0 = +amp - amp`) from `(amp : BoxInt)` alone:
+||| derives the primary dipole operator-axis `ax0` from `twoKeyDiag [] [[]]` and separates `+amp` at `[]`, `-amp` at `wrapRecBox ax0`.
+public export
+vacuumSplitRoot0D : (amp : BoxInt) -> Configuration
+vacuumSplitRoot0D amp =
+  if boxIsZero amp
+    then emptyRecBox
+    else let dVac = twoKeyDiag vacKey0 vacKey1
+             ax0  = packAxisOp (coupledDipoleGen pairVacKey vacKey0 vacKey1 dVac)
+         in packEvolutionStateToRoot emptyRecBox (seedDipoleSites emptyRecBox (wrapRecBox ax0) amp)
+
+||| Linear `App1` `0D -> 1D` vacuum split taking only `(amp : BoxInt)` (zero coordinate vectors or `minDim`).
+export
+splitVacuum0D :
+  (amp : BoxInt) ->
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+splitVacuum0D amp =
+  updateClosedWith (\_, root => root <+> vacuumSplitRoot0D amp)
 
 ||| Splits a balanced `+1` and `-1` subsystem pair carrying `payload` at native `Configuration` sites `posA` and `posB`.
 export

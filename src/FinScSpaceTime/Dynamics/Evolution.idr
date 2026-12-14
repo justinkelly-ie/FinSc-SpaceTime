@@ -200,11 +200,11 @@ stepRetardedLoadBox unitSt oldLoad =
        then BoxLeaf
        else mulDivPruneNested 1 (nbrs + 1) 1 (shiftConvolveNested oldLoad unitSt)
 
-||| Universal parameter-free blind local evolution sweep with optional closed-3D skip hook:
+||| Universal parameter-free blind local evolution sweep with optional closed-horizon skip hook:
 ||| - `m = gohBaseGenerator` (`8`), `subTicks = gohSubTicks` (`4`, `2^2`)
 ||| - Retarded load propagated via `1 / (2D + 1)` simplex average (`stepRetardedLoadBox`)
 ||| - Mutual interior pacing `mutualBondLoad retLoad posA posB` vs `qLink = 2*(pA^2 + pB^2) + u^2`
-||| - Two-key `([], [[]])` commutator axis emergence (`nextCommutatorAxis`) closing at `3+1D`
+||| - Uniform operator-algebraic axis emergence (`nextEmergentAxis`) closing via `isAxisAlgebraClosed`
 export
 stepDynamicsWithHook :
   {0 r : Type} ->
@@ -246,8 +246,9 @@ stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
                                       in applyLinkExchangeTriple qt posA posB pA pB uOld polA
                        (pol2, aux1) =
                          if sCnt > 0 && ax.allowEmergentAxes
-                           then let hasDual = (pA /= pB) && not (boxIsZero uOld)
-                                in case nextCommutatorAxis hasDual axesBox of
+                           then let dLink = if pA /= pB then twoKeyDiag vacKey0 vacKey1 else BoxLeaf
+                                    jLink = if not (boxIsZero uOld) then twoKeySkew vacKey0 vacKey1 else BoxLeaf
+                                in case nextEmergentAxis dLink jLink axesBox of
                                      Just nextAx =>
                                        let stepOrtho = ax.axisStep nextAx
                                            qtSkip    = if sCnt == gohSubTicks then fullTriple
@@ -256,7 +257,7 @@ stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
                                            pol1a     = applyOrthoRedirect qtSkip posA stepOrtho pol1
                                        in (applyOrthoRedirect qtSkip posB stepOrtho pol1a, auxA)
                                      Nothing =>
-                                       if boxNonZeroCount axesBox >= 3
+                                       if isAxisAlgebraClosed axesBox
                                          then onClosedSkip axKey posA posB pol1 auxA
                                          else (pol1, auxA)
                            else (pol1, auxA)

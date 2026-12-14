@@ -5,7 +5,7 @@ import FinScBox
 %default total
 
 --------------------------------------------------------------------------------
--- 1. TIMELESS CONFIGURATION, EMERGENT AXIS ATOMS & DIRECTED EDGE KEYS
+-- 1. TIMELESS CONFIGURATION, OPERATOR-AXES & DIRECTED EDGE KEYS
 --------------------------------------------------------------------------------
 
 ||| Timeless snapshot of a spatial multiset configuration (`(RecBox BoxInt)`).
@@ -13,39 +13,134 @@ public export
 Configuration : Type
 Configuration = (RecBox BoxInt)
 
-||| Canonical positive scalar axis atom `{ [] : i + 1 }` (`0 -> X`, `1 -> Y`, `2 -> Z`, ...).
 public export
-axisAtom : Nat -> RecBox BoxInt
-axisAtom i = scalarKeyRecBox (cast (S i))
+vacKey0, vacKey1 : Configuration
+vacKey0 = emptyRecBox
+vacKey1 = wrapRecBox emptyRecBox
 
-||| If `k` is a positive scalar axis atom `{ [] : i }` (`i >= 1`), returns `Just i`.
+||| Bijective Rank-2 hereditary pairing `b_1 x b_1 -> P(b_1) = { [], [[]], [[[]]], {[]:1, [[]]:1} }`.
 public export
-axisAtomIndex : (RecBox BoxInt) -> Maybe Nat
-axisAtomIndex m = do
-  w <- extractScalarKeyRecBox m
-  if w > 0 then Just (boxToNat w) else Nothing
+pairVacKey : Configuration -> Configuration -> Configuration
+pairVacKey u v = (if isEmptyRecBox u then emptyRecBox else wrapRecBox u) <+> v
 
 public export
-atomToFin : {n : Nat} -> (RecBox BoxInt) -> Maybe (Fin n)
+vacQ00, vacQ01, vacQ10, vacQ11 : Configuration
+vacQ00 = vacKey0
+vacQ01 = vacKey1
+vacQ10 = wrapRecBox vacKey1
+vacQ11 = vacKey1 <+> wrapRecBox vacKey1
+
+public export
+isVacPairKey : Configuration -> Bool
+isVacPairKey k =
+  k == vacQ00 || k == vacQ01 || k == vacQ10 || k == vacQ11
+
+public export
+vacId4 : Box (Box BoxInt Configuration) Configuration
+vacId4 = coupledTwoKeyId pairVacKey vacKey0 vacKey1
+
+||| Normalizes sign of an antisymmetric operator so its minimum upper-triangle `(r < c)` weight is `+1`.
+public export
+canonAxisOp : Box (Box BoxInt Configuration) Configuration -> Box (Box BoxInt Configuration) Configuration
+canonAxisOp g =
+  case extractMinBox (filterNestedBox (\r, c => r < c) g) of
+    Nothing => BoxLeaf
+    Just (_, row, _) =>
+      case extractMinBox row of
+        Nothing => BoxLeaf
+        Just (_, w, _) => if w < MkBoxInt 0 then negM g else g
+
+||| Packs a canonicalized antisymmetric rotation operator on `P(b_1)` into a 2-edge zero-sum dipole `Configuration`.
+public export
+packAxisOp : Box (Box BoxInt Configuration) Configuration -> Configuration
+packAxisOp g =
+  foldNestedBox
+    (\r, c, w, acc => if r < c then setRecBox (balancedDipoleRecBox r c) w acc else acc)
+    emptyRecBox
+    (canonAxisOp g)
+
+||| Fast `O(1)` structural decoder extracting the two disjoint canonical skew planes `((r1, c1, w1), (r2, c2, w2))`
+||| on `P(b_1)` (`G^T = -G`, `G^2 = -I_4`, weight `+1` on the plane incident to `vacQ00 = []`).
+public export
+decodeAxisPlanes : Configuration -> Maybe ((Configuration, Configuration, BoxInt), (Configuration, Configuration, BoxInt))
+decodeAxisPlanes (MkRecBox b) = do
+  ((e1, w1), (e2, w2)) <- extractBoxPair b
+  (r1, c1) <- extractBalancedDipoleRecBox e1
+  (r2, c2) <- extractBalancedDipoleRecBox e2
+  let signOk = if r1 == vacQ00 then w1 == MkBoxInt 1
+               else if r2 == vacQ00 then w2 == MkBoxInt 1
+               else False
+  if signOk &&
+     (abs w1 == MkBoxInt 1) && (abs w2 == MkBoxInt 1) &&
+     (r1 < c1) && (r2 < c2) &&
+     isVacPairKey r1 && isVacPairKey c1 && isVacPairKey r2 && isVacPairKey c2 &&
+     (r1 /= r2) && (r1 /= c2) && (c1 /= r2) && (c1 /= c2)
+    then Just ((r1, c1, w1), (r2, c2, w2))
+    else Nothing
+
+||| Reconstructs the `4 x 4` antisymmetric operator on `P(b_1)` from a packed operator-axis `Configuration`.
+public export
+unpackAxisOp : Configuration -> Maybe (Box (Box BoxInt Configuration) Configuration)
+unpackAxisOp k = do
+  ((r1, c1, w1), (r2, c2, w2)) <- decodeAxisPlanes k
+  Just (setMirroredEdge negWeight r2 c2 w2 (setMirroredEdge negWeight r1 c1 w1 BoxLeaf))
+
+||| True iff `k` is a self-describing antisymmetric operator-axis on `P(b_1)` (`O(1)`, zero matrix allocation).
+public export
+isAxisAtom : Configuration -> Bool
+isAxisAtom k =
+  case decodeAxisPlanes k of
+    Just _  => True
+    Nothing => False
+
+public export
+emergentAxis0, emergentAxis1, emergentAxis2 : Configuration
+emergentAxis0 =
+  setRecBox (balancedDipoleRecBox vacQ00 vacQ10) (MkBoxInt 1)
+    (singletonRecBox (balancedDipoleRecBox vacQ01 vacQ11) (MkBoxInt (-1)))
+emergentAxis1 =
+  setRecBox (balancedDipoleRecBox vacQ00 vacQ01) (MkBoxInt 1)
+    (singletonRecBox (balancedDipoleRecBox vacQ10 vacQ11) (MkBoxInt 1))
+emergentAxis2 =
+  setRecBox (balancedDipoleRecBox vacQ00 vacQ11) (MkBoxInt 1)
+    (singletonRecBox (balancedDipoleRecBox vacQ10 vacQ01) (MkBoxInt (-1)))
+
+public export
+vacGen0, vacGen1, vacGen2 : Box (Box BoxInt Configuration) Configuration
+vacGen0 = canonAxisOp (coupledDipoleGen pairVacKey vacKey0 vacKey1 (twoKeyDiag vacKey0 vacKey1))
+vacGen1 = canonAxisOp (coupledFluxGen pairVacKey (twoKeyDiag vacKey0 vacKey1) (twoKeySkew vacKey0 vacKey1))
+vacGen2 = canonAxisOp (halfCommutatorNested vacGen0 vacGen1)
+
+||| External observer chart mapping `0 -> emergentAxis0`, `1 -> emergentAxis1`, `2 -> emergentAxis2`.
+public export
+axisAtom : Nat -> Configuration
+axisAtom Z             = emergentAxis0
+axisAtom (S Z)         = emergentAxis1
+axisAtom (S (S Z))     = emergentAxis2
+axisAtom (S (S (S _))) = emptyRecBox
+
+||| Inverse external chart index (`1`-based) for `emergentAxis0/1/2`.
+public export
+axisAtomIndex : Configuration -> Maybe Nat
+axisAtomIndex k =
+  if k == emergentAxis0 then Just 1
+  else if k == emergentAxis1 then Just 2
+  else if k == emergentAxis2 then Just 3
+  else Nothing
+
+public export
+atomToFin : {n : Nat} -> Configuration -> Maybe (Fin n)
 atomToFin k =
   case axisAtomIndex k of
     Just i  => natToFin (minus i 1) n
     Nothing => Nothing
 
-||| True iff `k` is an emergent positive scalar axis atom `{ [] : i }` (`i >= 1`).
+||| True iff every key in `m` is an emergent spatial operator-axis (`isAxisAtom k`).
 public export
-isAxisAtom : (RecBox BoxInt) -> Bool
-isAxisAtom k =
-  case axisAtomIndex k of
-    Just _  => True
-    Nothing => False
-
-||| True iff every key in `m` is an emergent spatial axis atom `{ [] : i }` (`i >= 1`, including `[]` at the origin).
-public export
-isSiteKey : (RecBox BoxInt) -> Bool
+isSiteKey : Configuration -> Bool
 isSiteKey = allRecBox (\k, _ => isAxisAtom k)
 
-||| Projects any `Configuration` onto its spatial axis-atom components (`isSiteKey`-preserving, signed, ND).
+||| Projects any `Configuration` onto its spatial operator-axis components (`isSiteKey`-preserving, signed, ND).
 public export
 projectToSiteRecBox : Configuration -> Configuration
 projectToSiteRecBox = filterRecBox isAxisAtom
@@ -64,76 +159,69 @@ unpackEdgeKey m = do
   if isSiteKey a && isSiteKey d && a /= d then Just (a, d) else Nothing
 
 --------------------------------------------------------------------------------
--- 1B. TWO-KEY HEREDITARY COMMUTATOR CLOSURE (`([], [[]])`, 2^2 - 1 = 3 AXES)
+-- 1B. UNIFORM OPERATOR-ALGEBRAIC AXIS EXCITATION & CLOSURE (`P(b_1)`)
 --------------------------------------------------------------------------------
 
+||| Uniform operator-algebraic axis excitation from local link operators `(dLink, jLink)` on `b_1`
+||| and active operator-axes `activeAxes` via `coupledDipoleGen`, `coupledFluxGen`, and `halfCommutatorNested`.
 public export
-commKey0 : Configuration
-commKey0 = emptyRecBox
-
-public export
-commKey1 : Configuration
-commKey1 = wrapRecBox emptyRecBox
-
-public export
-axisToCommGen :
-  Configuration ->
-  Maybe (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2))
-axisToCommGen k =
-  if k == axisAtom 0 then Just commGen0
-  else if k == axisAtom 1 then Just commGen1
-  else if k == axisAtom 2 then Just commGen2
-  else Nothing
-
-public export
-commGenToAxis :
-  Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2) ->
+nextEmergentAxis :
+  (dLink, jLink : Box (Box BoxInt Configuration) Configuration) ->
+  Box BoxInt Configuration ->
   Maybe Configuration
-commGenToAxis g =
-  if g == commGen0 || g == negM commGen0 then Just (axisAtom 0)
-  else if g == commGen1 || g == negM commGen1 then Just (axisAtom 1)
-  else if g == commGen2 || g == negM commGen2 then Just (axisAtom 2)
-  else Nothing
-
-||| Computes the next orthogonal generator axis via live `composeNested` commutators over the 2-key basis.
-||| Returns `Nothing` once all `2^2 - 1 = 3` spatial generators `{X, Y, Z}` are closed.
-public export
-nextCommutatorAxis : (hasDualSector : Bool) -> Box BoxInt Configuration -> Maybe Configuration
-nextCommutatorAxis hasDualSector activeAxes =
-  let gens : List (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2))
-      gens = foldBox (\axK, _, acc => maybe acc (Prelude.(::) `flip` acc) (axisToCommGen axK)) Prelude.Nil activeAxes
-  in case gens of
-       []   => Nothing
-       [g0] =>
-         if not hasDualSector
-           then Nothing
-           else if halfCommutatorNested (twoKeySkew commKey0 commKey1) (twoKeyDiag commKey0 commKey1) ==
-                   twoKeySwap commKey0 commKey1
-                  then if g0 == commGen0 then Just (axisAtom 1) else Just (axisAtom 0)
-                  else Nothing
-       _    => firstMissingFromComm gens
+nextEmergentAxis dLink jLink activeAxes =
+  let gs : List (Box (Box BoxInt Configuration) Configuration)
+      gs = foldBox (\axK, _, acc => maybe acc (\g => Prelude.(::) g acc) (unpackAxisOp axK)) Prelude.Nil activeAxes
+      cands : List (Box (Box BoxInt Configuration) Configuration)
+      cands =
+        Prelude.(::) (coupledDipoleGen pairVacKey vacKey0 vacKey1 dLink)
+          (Prelude.(::) (coupledFluxGen pairVacKey dLink jLink)
+            (commPairs gs gs))
+  in firstFresh cands
   where
-    firstMissingFromComm :
-      List (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)) ->
-      Maybe Configuration
-    firstMissingFromComm []        = Nothing
-    firstMissingFromComm (g :: gs) =
-      case findMissingPair g gs of
-        Just axNew => Just axNew
-        Nothing    => firstMissingFromComm gs
-      where
-        findMissingPair :
-          Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2) ->
-          List (Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)) ->
-          Maybe Configuration
-        findMissingPair _ []        = Nothing
-        findMissingPair a (b :: bs) =
-          case commGenToAxis (halfCommutatorNested a b) of
-            Just axNew =>
-              if boxIsZero (lookupBox axNew activeAxes)
-                then Just axNew
-                else findMissingPair a bs
-            Nothing => findMissingPair a bs
+    commPairs :
+      List (Box (Box BoxInt Configuration) Configuration) ->
+      List (Box (Box BoxInt Configuration) Configuration) ->
+      List (Box (Box BoxInt Configuration) Configuration)
+    commPairs []        _    = Prelude.Nil
+    commPairs (a :: as) allG =
+      foldr (\b, acc => Prelude.(::) (halfCommutatorNested a b) acc) (commPairs as allG) allG
+
+    firstFresh : List (Box (Box BoxInt Configuration) Configuration) -> Maybe Configuration
+    firstFresh []        = Nothing
+    firstFresh (g :: rest) =
+      if isZero g
+        then firstFresh rest
+        else let axCand = packAxisOp g
+             in if isAxisAtom axCand && boxIsZero (lookupBox axCand activeAxes)
+                  then Just axCand
+                  else firstFresh rest
+
+||| Dimension-number-free algebraic closure test: True iff `activeAxes` is non-empty and closed
+||| under both dual link excitations `(D_2, J_2)` and pairwise `halfCommutatorNested`.
+public export
+isAxisAlgebraClosed : Box BoxInt Configuration -> Bool
+isAxisAlgebraClosed activeAxes =
+  not (isZero activeAxes) &&
+  isNothing (nextEmergentAxis (twoKeyDiag vacKey0 vacKey1) (twoKeySkew vacKey0 vacKey1) activeAxes)
+
+||| Unfolds `nextEmergentAxis` from `0D` (`BoxLeaf`) with excess fuel (`8`) until natural algebraic closure (`Nothing`).
+public export
+emergentAxisOrbit : List Configuration
+emergentAxisOrbit = unfoldOrbit 8 BoxLeaf Prelude.Nil
+  where
+    d2 : Box (Box BoxInt Configuration) Configuration
+    d2 = twoKeyDiag vacKey0 vacKey1
+
+    j2 : Box (Box BoxInt Configuration) Configuration
+    j2 = twoKeySkew vacKey0 vacKey1
+
+    unfoldOrbit : Nat -> Box BoxInt Configuration -> List Configuration -> List Configuration
+    unfoldOrbit Z       _    acc = reverse acc
+    unfoldOrbit (S rem) axes acc =
+      case nextEmergentAxis d2 j2 axes of
+        Nothing  => reverse acc
+        Just axN => unfoldOrbit rem (setBox axN (MkBoxInt 1) axes) (Prelude.(::) axN acc)
 
 --------------------------------------------------------------------------------
 -- 2. SPARSE COORDINATE BASES (`Space n` & `(RecBox BoxInt)`)
@@ -232,6 +320,10 @@ recBoxBasis dim =
     (\axKey, pos => isOddBox (lookupRecBox axKey pos))
     id
     projectToSiteRecBox
+
+public export
+emptyAxisBasis : AxisBasis Configuration
+emptyAxisBasis = recBoxBasis 0
 
 --------------------------------------------------------------------------------
 -- 3. AFFINE DISPLACEMENTS, SYMMETRIC METRIC MAXELS & CHROMOGEOMETRY
@@ -396,19 +488,31 @@ public export
 prfThreeFoldQuadreaUniversal = Refl
 
 public export
-0 prfCommutatorClosesAtThree :
-  ( (FinScBox.NestedBox.halfCommutatorNested
-       (FinScBox.NestedBox.twoKeySkew FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1)
-       (FinScBox.NestedBox.twoKeyDiag FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) ==
-       FinScBox.NestedBox.twoKeySwap FinScSpaceTime.Geometry.Affine.commKey0 FinScSpaceTime.Geometry.Affine.commKey1) &&
-    (FinScBox.NestedBox.composeNested FinScBox.NestedBox.commGen0 FinScBox.NestedBox.commGen0 == FinScBox.Interfaces.negM FinScBox.NestedBox.commId4) &&
-    (FinScBox.NestedBox.composeNested FinScBox.NestedBox.commGen1 FinScBox.NestedBox.commGen1 == FinScBox.Interfaces.negM FinScBox.NestedBox.commId4) &&
-    (FinScBox.NestedBox.composeNested FinScBox.NestedBox.commGen2 FinScBox.NestedBox.commGen2 == FinScBox.Interfaces.negM FinScBox.NestedBox.commId4) &&
-    (FinScBox.NestedBox.halfCommutatorNested FinScBox.NestedBox.commGen0 FinScBox.NestedBox.commGen1 == FinScBox.NestedBox.commGen2) &&
-    (FinScBox.NestedBox.halfCommutatorNested FinScBox.NestedBox.commGen1 FinScBox.NestedBox.commGen2 == FinScBox.NestedBox.commGen0) &&
-    (FinScBox.NestedBox.halfCommutatorNested FinScBox.NestedBox.commGen2 FinScBox.NestedBox.commGen0 == FinScBox.NestedBox.commGen1) &&
-    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis False (FinScSpaceTime.Geometry.Affine.baseAxesN 1) == Nothing) &&
-    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 1) == Just (FinScSpaceTime.Geometry.Affine.axisAtom 1)) &&
-    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 2) == Just (FinScSpaceTime.Geometry.Affine.axisAtom 2)) &&
-    (FinScSpaceTime.Geometry.Affine.nextCommutatorAxis True  (FinScSpaceTime.Geometry.Affine.baseAxesN 3) == Nothing) ) = True
-prfCommutatorClosesAtThree = Refl
+checkEmergentOperatorAxes : Bool
+checkEmergentOperatorAxes =
+  (packAxisOp vacGen0 == emergentAxis0) &&
+  (packAxisOp vacGen1 == emergentAxis1) &&
+  (packAxisOp vacGen2 == emergentAxis2) &&
+  (emergentAxisOrbit == [emergentAxis0, emergentAxis1, emergentAxis2]) &&
+  (unpackAxisOp emergentAxis0 == Just vacGen0) &&
+  (unpackAxisOp emergentAxis1 == Just vacGen1) &&
+  (unpackAxisOp emergentAxis2 == Just vacGen2) &&
+  (composeNested vacGen0 vacGen0 == negM vacId4) &&
+  (composeNested vacGen1 vacGen1 == negM vacId4) &&
+  (composeNested vacGen2 vacGen2 == negM vacId4) &&
+  (canonAxisOp (halfCommutatorNested vacGen0 vacGen1) == vacGen2) &&
+  (canonAxisOp (halfCommutatorNested vacGen1 vacGen2) == vacGen0) &&
+  (canonAxisOp (halfCommutatorNested vacGen2 vacGen0) == vacGen1) &&
+  not (isAxisAlgebraClosed BoxLeaf) &&
+  not (isAxisAlgebraClosed (baseAxesN 1)) &&
+  not (isAxisAlgebraClosed (baseAxesN 2)) &&
+  isAxisAlgebraClosed (baseAxesN 3) &&
+  (emergentAxis0 /= emergentAxis1) &&
+  (emergentAxis1 /= emergentAxis2) &&
+  (emergentAxis0 /= emergentAxis2)
+
+public export
+0 prfOperatorAxisRoundTrip :
+  (FinScSpaceTime.Geometry.Affine.isAxisAtom (FinScSpaceTime.Geometry.Affine.axisAtom 0) &&
+   not (FinScSpaceTime.Geometry.Affine.isAxisAtom FinScBox.RecBox.emptyRecBox)) = True
+prfOperatorAxisRoundTrip = Refl
