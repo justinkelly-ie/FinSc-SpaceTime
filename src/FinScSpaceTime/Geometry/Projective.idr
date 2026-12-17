@@ -175,29 +175,8 @@ public export
 prfTripleSpreadBlueAndRedUniversal = Refl
 
 --------------------------------------------------------------------------------
--- 3. UNIFIED METRIC-PARAMETERIZED `Rotor` (`SO(3; Q)` & `SO(1, 2; Q)` DIHEDRONS)
+-- 3. COORDINATE-FREE HOUSEHOLDER REFLECTIONS & PLANAR CARTAN-DIEUDONNE ROTORS
 --------------------------------------------------------------------------------
-
-||| Scaled `3x3` orthogonal/Lorentz action nested `Box` from `(x, v)` preserving `Q_g` up to `(x^2 + Q_g(v))^2`.
-public export
-frameActionBox : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-frameActionBox g x v =
-  let gv   = actNestedR g v
-      base = (x * x) - (v <.> gv)
-      idM  = scaleM base (blueMetric {n = 3})
-      symP = scaleM (MkBoxInt 2) (v >< gv)
-      skwP = scaleM (MkBoxInt 2 * x) (skewBoxG g v)
-  in idM <+> symP <+> skwP
-  where
-    skewBox : Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-    skewBox u =
-      let t = lookupBox FZ u
-          r = lookupBox (FS FZ) u
-          s = lookupBox (FS (FS FZ)) u
-      in fromListMirroredNested negWeight [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
-
-    skewBoxG : Box (Box BoxInt (Fin 3)) (Fin 3) -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-    skewBoxG m u = composeNested m (skewBox u)
 
 ||| Coordinate-free scaled `g`-orthogonal Householder reflection matrix on active domain `dom`:
 ||| `H_g(u) = Q_g(u) * I_dom - 2 * (u >< g u)` over any `Ord k` (`H_g(u)^2 = Q_g(u)^2 * I_dom`).
@@ -223,6 +202,25 @@ reflectVector g u v =
       qU = the BoxInt (u <.> gv)
       vg = the BoxInt (v <.> gv)
   in subM (scaleM qU v) (scaleM (MkBoxInt 2 * vg) u)
+
+||| Coordinate-free orientation-preserving planar `SO(g)` / Lorentz rotor matrix `H_g(u2) * H_g(u1)`
+||| on active domain `dom` over any `Ord k`, scaling `metricQuadrance g` by `(Q_g(u1) * Q_g(u2))^2`.
+public export
+rotorMatrixOn :
+  {0 uDom : Type} ->
+  Ord k =>
+  ZeroGroup uDom =>
+  Box uDom k ->
+  Box (Box BoxInt k) k ->
+  (u1, u2 : Box BoxInt k) ->
+  Box (Box BoxInt k) k
+rotorMatrixOn dom g u1 u2 =
+  composeNested (householderMatrixOn dom g u2) (householderMatrixOn dom g u1)
+
+||| Matrix-free coordinate-free planar `SO(g)` / Lorentz rotor action `H_g(u2) (H_g(u1) v)` over any `Ord k`.
+public export
+rotatePlanarVector : Ord k => Box (Box BoxInt k) k -> (u1, u2 : Box BoxInt k) -> Box BoxInt k -> Box BoxInt k
+rotatePlanarVector g u1 u2 v = reflectVector g u2 (reflectVector g u1 v)
 
 ||| Five-way causal classification of a `2x2` nested `Box` frame.
 public export
@@ -290,26 +288,40 @@ wilsonSignedTraceBoxProp dim adj w =
   in MkProportion (tr * abs tr) (dim * nrm)
 
 public export
+checkBlueRotorAndReflection : Bool
+checkBlueRotorAndReflection =
+  let uAll = tabulateFinBox {n = 3} (\_ => MkBoxInt 1)
+      u1   = fromSeqBox {n = 3} [1, 0, 0]
+      u2   = fromSeqBox {n = 3} [1, -1, 2]
+      rotM = rotorMatrixOn uAll blueMetric u1 u2
+      v0   = fromSeqBox {n = 3} [3, -2, 5]
+      w0   = actNestedR rotM v0
+      n1   = metricQuadrance blueMetric u1 * metricQuadrance blueMetric u2
+      refl = householderMatrixOn uAll blueMetric uAll
+  in (w0 == rotatePlanarVector blueMetric u1 u2 v0) &&
+     (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
+     isSymNested refl &&
+     (actNestedR refl (actNestedR refl v0) == scaleM (MkBoxInt 9) v0) &&
+     (reflectVector blueMetric uAll v0 == actNestedR refl v0)
+
+public export
 0 prfBlueRotorQuadranceAndReflection :
-  (let v1   = fromSeqBox [1, 0, 0]
-       m1   = frameActionBox blueMetric 1 v1
-       v0   = fromSeqBox [3, -2, 5]
-       w0   = actNestedR m1 v0
-       n1   = 1 + metricQuadrance blueMetric v1
-       uAll = tabulateFinBox {n = 3} (\_ => MkBoxInt 1)
-       refl = householderMatrixOn uAll blueMetric uAll
-   in (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
-      isSymNested refl &&
-      (actNestedR refl (actNestedR refl v0) == scaleM (MkBoxInt 9) v0) &&
-      (reflectVector blueMetric uAll v0 == actNestedR refl v0)) = True
+  FinScSpaceTime.Geometry.Projective.checkBlueRotorAndReflection = True
 prfBlueRotorQuadranceAndReflection = Refl
 
 public export
+checkRedBoost4D : Bool
+checkRedBoost4D =
+  let e0 = fromSeqBox {n = 4} [1, 0, 0, 0]
+      u2 = fromSeqBox {n = 4} [3, 1, 0, 0]
+      wB = rotatePlanarVector (redMetric {n = 4}) e0 u2 e0
+  in (wB == fromSeqBox {n = 4} [10, 6, 0, 0]) &&
+     (metricQuadrance (redMetric {n = 4}) wB == 64) &&
+     (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)
+
+public export
 0 prfRedBoostFromPythTriple :
-  (let mB   = frameActionBox redMetric 9 (fromSeqBox [0, 0, -3])
-       wB   = actNestedR mB (fromSeqBox [1, 0, 0])
-   in (wB == fromSeqBox [90, 54, 0]) &&
-      (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)) = True
+  FinScSpaceTime.Geometry.Projective.checkRedBoost4D = True
 prfRedBoostFromPythTriple = Refl
 
 ||| Coordinate-free `QTT 0` check on arbitrary `(RecBox BoxInt)` (`BoxNat`-style keys) and `Fin 3` operators:

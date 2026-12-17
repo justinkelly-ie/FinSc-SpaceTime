@@ -2,6 +2,8 @@ module FinScSpaceTime.Dynamics.HereditaryUniverse
 
 import Control.App
 import FinScBox
+import FinScSpaceTime.Time.Horizon
+import FinScSpaceTime.Time.Stream
 import FinScSpaceTime.Dynamics.Evolution
 import FinScSpaceTime.Dynamics.ClosedUniverse
 
@@ -117,6 +119,16 @@ packEvolutionStateToRoot kept =
                 else acc <+> balancedDipoleRecBox (mkSignedWrapKey w packed) (mkSignedWrapKey w (-packed))
          Nothing => acc <+> packNestedEntries False m)
     kept
+
+||| Embeds any coordinate-basis `EvolutionState k` into one canonical zero-sum `Configuration` root
+||| alongside `kept` via `ax.toSiteRecBox` and `packEvolutionStateToRoot`.
+public export
+embedEvolutionStateToRoot : Ord k => AxisBasis k -> Configuration -> EvolutionState k -> Configuration
+embedEvolutionStateToRoot ax kept st =
+  let liftBox : Box (Box BoxInt k) k -> Box (Box BoxInt Configuration) Configuration
+      liftBox = foldNestedBox (\a, b, w, acc => addAtNestedBox (ax.toSiteRecBox a) (ax.toSiteRecBox b) w acc) BoxLeaf
+      recSt   = mkEvolutionState (liftBox (polarityBox st)) (liftBox (loadBox st)) (liftBox (throttleBox st))
+  in packEvolutionStateToRoot kept recSt
 
 ||| Direct single-pass decoder from `root : Configuration` to `(keptNonField, EvolutionState (RecBox BoxInt))`
 ||| updating only the single target channel per entry (zero per-entry `EvolutionState` / `unionBox` overhead).
@@ -280,23 +292,47 @@ condenseClosedBondShape5 axKey posA posB pol0 kept0 =
                  else (pol1, kept1)
        else (pol1, kept1)
 
-||| Unified Model B universal evolution sweep with automatic exothermic Shape 5 condensation in closed `3+1D`.
-public export
-stepHereditaryPair :
-  (minDim : Nat) ->
-  (EvolutionState Configuration, Configuration) ->
-  (EvolutionState Configuration, Configuration, (Nat, Nat))
-stepHereditaryPair minDim (st, kept) =
-  stepDynamicsWithHook (recBoxBasis minDim) (relicQuadranceBox kept) condenseClosedBondShape5 (st, kept)
-
 ||| Model B multi-sweep closed dispatcher unpacking `root` once, running `steps` sweeps, and repacking once.
 public export
 stepHereditaryStepsRoot : (minDim, steps : Nat) -> Configuration -> Configuration
 stepHereditaryStepsRoot _      Z     root = root
 stepHereditaryStepsRoot minDim steps root =
   let (kept0, st0) = unpackRootToEvolutionState root
-      (stF, keptF) = iterateN steps (\(s, k) => let (s1, k1, _) = stepHereditaryPair minDim (s, k) in (s1, k1)) (st0, kept0)
+      (stF, keptF) = iterateN steps
+                       (\(s, k) =>
+                          let (s1, k1, _) = stepDynamicsWithHook (recBoxBasis minDim) (relicQuadranceBox k) condenseClosedBondShape5 (s, k)
+                          in (s1, k1))
+                       (st0, kept0)
   in packEvolutionStateToRoot keptF stF
+
+||| Self-bounded parameter-free epoch freeze-out: projects `root` onto its unsigned `RecBox MultisetBit`
+||| support (`castSupportRecBox`), derives `(yieldBound, stepBudget)` intrinsically via `selfBoundOfRecBox`,
+||| evolves under `freezeStateStreamWith`, and solidifies into `SolidifiedStream Configuration`.
+public export
+freezeHereditaryEpoch0D : Configuration -> SolidifiedStream Configuration
+freezeHereditaryEpoch0D root =
+  let supp              = the (RecBox MultisetBit) (castSupportRecBox root)
+      (yBound, sBudget) = selfBoundOfRecBox supp
+      (kept0, st0)      = unpackRootToEvolutionState root
+      rawRelic          =
+        freezeStateStreamWith yBound sBudget
+          (\(st, kept) =>
+             let (st1, kept1, (yS, sS)) =
+                   stepDynamicsWithHook emptyAxisBasis (relicQuadranceBox kept) condenseClosedBondShape5 (st, kept)
+             in if yS == 0
+                  then if sS == 0 then (StreamDone, 0, 0) else (StreamSkip, 0, sS)
+                  else (StreamYield (st1, kept1), 1, sS))
+          (st0, kept0)
+      (stF, keptF)      = rawRelic.relicState
+  in MkSolidifiedStream (packEvolutionStateToRoot keptF stF) rawRelic.freezeReason rawRelic.streamStats
+
+||| Advances a closed linear `0D` universe by one self-bounded support-derived epoch (zero external `steps : Nat`).
+export
+stepHereditaryEpoch0D :
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditaryEpoch0D =
+  updateClosedWith (\_, root => (freezeHereditaryEpoch0D root).relicState)
 
 export
 stepHereditarySteps :
@@ -395,7 +431,18 @@ injectHereditaryState :
   (1 u : ClosedBox () Configuration) ->
   App1 e (ClosedBox () Configuration)
 injectHereditaryState delta =
-  updateClosedWith (\_, root => root <+> packEvolutionStateToRoot emptyRecBox delta)
+  updateClosedWith (\_, root => packEvolutionStateToRoot root delta)
+
+||| Superposes any coordinate-basis balanced `EvolutionState k` directly into `root : Configuration`.
+export
+injectHereditaryStateFrom :
+  Ord k =>
+  AxisBasis k ->
+  EvolutionState k ->
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+injectHereditaryStateFrom ax delta =
+  updateClosedWith (\_, root => embedEvolutionStateToRoot ax root delta)
 
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME QTT 0 DISJOINT-SHAPE & ZERO-SUM THEOREMS

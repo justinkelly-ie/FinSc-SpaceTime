@@ -112,58 +112,16 @@ Show StreamFreezeReason where
   show StepHorizonReached = "StepHorizonReached"
   show NaturalCompletion  = "NaturalCompletion"
 
-||| Channels indexing `StreamStats` inside `SolidifiedStream`.
-public export
-data StreamStatChannel
-  = FreezeTick
-  | YieldsUsed
-  | StepsUsed
-  | SkipsUsed
-  | RemYield
-  | RemSteps
-
-public export
-streamStatRank : StreamStatChannel -> Nat
-streamStatRank FreezeTick = 0
-streamStatRank YieldsUsed = 1
-streamStatRank StepsUsed  = 2
-streamStatRank SkipsUsed  = 3
-streamStatRank RemYield   = 4
-streamStatRank RemSteps   = 5
-
-public export
-Eq StreamStatChannel where
-  (==) = eqBy streamStatRank
-
-public export
-Ord StreamStatChannel where
-  compare = compareBy streamStatRank
-
-public export
-Show StreamStatChannel where
-  show FreezeTick = "tick"
-  show YieldsUsed = "yields"
-  show StepsUsed  = "steps"
-  show SkipsUsed  = "skips"
-  show RemYield   = "remYield"
-  show RemSteps   = "remSteps"
-
-||| Labeled `Box` counters summarizing a frozen `Stream` execution.
+||| Labeled `Fin 6` `Box` counters (`0 = tick`, `1 = yields`, `2 = steps`, `3 = skips`, `4 = remYield`, `5 = remSteps`)
+||| summarizing a frozen `Stream` execution.
 public export
 StreamStats : Type
-StreamStats = Box BoxInt StreamStatChannel
+StreamStats = Box BoxInt (Fin 6)
 
 public export
 mkStreamStats : (tick, yields, steps, skips, remYield, remSteps : Nat) -> StreamStats
 mkStreamStats tk ys st sk ry rs =
-  fromListBox
-    [ (FreezeTick, cast tk)
-    , (YieldsUsed, cast ys)
-    , (StepsUsed,  cast st)
-    , (SkipsUsed,  cast sk)
-    , (RemYield,   cast ry)
-    , (RemSteps,   cast rs)
-    ]
+  fromSeqBox {n = 6} [cast tk, cast ys, cast st, cast sk, cast ry, cast rs]
 
 ||| Certified static relic produced when a dynamic `Stream` exhausts its bound or completes.
 public export
@@ -188,15 +146,14 @@ Show a => Show (SolidifiedStream a) where
     ", stats=" ++ show s.streamStats ++ ")"
 
 public export
-ssYieldsUsed, ssStepsUsed, ssSkipsUsed, ssRemSteps : SolidifiedStream a -> Nat
-ssYieldsUsed s = boxToNat (lookupBox YieldsUsed s.streamStats)
-ssStepsUsed  s = boxToNat (lookupBox StepsUsed  s.streamStats)
-ssSkipsUsed  s = boxToNat (lookupBox SkipsUsed  s.streamStats)
-ssRemSteps   s = boxToNat (lookupBox RemSteps   s.streamStats)
+ssYieldsUsed, ssStepsUsed, ssSkipsUsed : SolidifiedStream a -> Nat
+ssYieldsUsed s = boxToNat (lookupBox (FS FZ) s.streamStats)
+ssStepsUsed  s = boxToNat (lookupBox (FS (FS FZ)) s.streamStats)
+ssSkipsUsed  s = boxToNat (lookupBox (FS (FS (FS FZ))) s.streamStats)
 
 public export
 ssRemYield : SolidifiedStream a -> GohBound
-ssRemYield s = MkGohBound (boxToNat (lookupBox RemYield s.streamStats))
+ssRemYield s = MkGohBound (boxToNat (lookupBox (FS (FS (FS (FS FZ)))) s.streamStats))
 
 ||| Stateful Streaming Freeze-Out Evaluator over an initial state `initA : a` populated at `t = 0`.
 public export
@@ -252,4 +209,4 @@ freezeStreamWith yieldBound stepBudget combine initAcc (MkStream start at) =
           (ssStepsUsed r)
           (ssSkipsUsed r)
           (ssRemYield r).boundSteps
-          (ssRemSteps r))
+          (boxToNat (lookupBox (FS (FS (FS (FS (FS FZ))))) r.streamStats)))

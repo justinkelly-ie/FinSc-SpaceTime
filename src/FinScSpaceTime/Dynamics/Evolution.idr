@@ -225,6 +225,12 @@ stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
           fullTriple = powQuadraticTriple gohSubTicks baseTriple
           axesBox    = activeAxisAtomsOf ax pol0
           unitSt     = activeUnitAxesFromAtoms ax axesBox
+          d2Vac         = twoKeyDiag vacKey0 vacKey1
+          j2Vac         = twoKeySkew vacKey0 vacKey1
+          nextDualSweep = if ax.allowEmergentAxes then nextEmergentAxis d2Vac j2Vac axesBox else Nothing
+          isClosedSweep = ax.allowEmergentAxes && not (isZero axesBox) && isNothing nextDualSweep
+          nextDipSweep  = if not ax.allowEmergentAxes || isClosedSweep then Nothing else nextEmergentAxis d2Vac BoxLeaf axesBox
+          nextCommSweep = if not ax.allowEmergentAxes || isClosedSweep then Nothing else nextEmergentAxis BoxLeaf BoxLeaf axesBox
           retLoad    = stepRetardedLoadBox unitSt load0
           newLoad    = retLoad <+> activeQuadranceSource pol0 <+> extraLoadSrc
           initAcc    : (Box (Box BoxInt k) k, Box (Box BoxInt k) k, r, Nat, Nat)
@@ -246,9 +252,10 @@ stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
                                       in applyLinkExchangeTriple qt posA posB pA pB uOld polA
                        (pol2, aux1) =
                          if sCnt > 0 && ax.allowEmergentAxes
-                           then let dLink = if pA /= pB then twoKeyDiag vacKey0 vacKey1 else BoxLeaf
-                                    jLink = if not (boxIsZero uOld) then twoKeySkew vacKey0 vacKey1 else BoxLeaf
-                                in case nextEmergentAxis dLink jLink axesBox of
+                           then let nextAxOpt = if pA /= pB
+                                                  then (if not (boxIsZero uOld) then nextDualSweep else nextDipSweep)
+                                                  else nextCommSweep
+                                in case nextAxOpt of
                                      Just nextAx =>
                                        let stepOrtho = ax.axisStep nextAx
                                            qtSkip    = if sCnt == gohSubTicks then fullTriple
@@ -257,7 +264,7 @@ stepDynamicsWithHook ax extraLoadSrc onClosedSkip (st, aux0) =
                                            pol1a     = applyOrthoRedirect qtSkip posA stepOrtho pol1
                                        in (applyOrthoRedirect qtSkip posB stepOrtho pol1a, auxA)
                                      Nothing =>
-                                       if isAxisAlgebraClosed axesBox
+                                       if isClosedSweep
                                          then onClosedSkip axKey posA posB pol1 auxA
                                          else (pol1, auxA)
                            else (pol1, auxA)
