@@ -117,7 +117,7 @@ crossBetween g u v =
 ||| Intrinsic spread computed purely from triangle quadrances `(q1, q2, q3)` (coordinate-free).
 public export
 spreadFromQuadrances : (q1, q2, q3 : BoxInt) -> Proportion
-spreadFromQuadrances q1 q2 q3 = MkProportion (archimedesQuadrea q1 q2 q3) (4 * q1 * q2)
+spreadFromQuadrances q1 q2 q3 = MkProportion (quadreaPoly q1 q2 q3) (4 * q1 * q2)
 
 ||| Exact denominator-cleared test for Wildberger's Triple Spread Law across three affine `Proportion`s.
 public export
@@ -127,7 +127,7 @@ isTripleSpreadClosed s1@(MkProportion n1 d1) s2@(MkProportion n2 d2) s3@(MkPropo
   let a = n1 * d2 * d3
       b = n2 * d1 * d3
       c = n3 * d1 * d2
-  in archimedesQuadrea a b c == 4 * n1 * n2 * n3 * d1 * d2 * d3
+  in quadreaPoly a b c == 4 * n1 * n2 * n3 * d1 * d2 * d3
 
 --------------------------------------------------------------------------------
 -- 2. COMPILE-TIME `QTT 0` UNIVERSAL SPREAD LAW, CROSS LAW & TRIPLE SPREAD LAW
@@ -149,7 +149,7 @@ public export
        n3    = q1 * q2 - sq g12
        n2    = q1 * q3 - sq (g12 - g11)
        n1    = q2 * q3 - sq (g22 - g12)
-       quadA = archimedesQuadrea q1 q2 q3
+       quadA = quadreaPoly q1 q2 q3
        cross = q1 + q2 - q3
    in (4 * n1 == quadA) &&
       (4 * n2 == quadA) &&
@@ -170,18 +170,19 @@ public export
        aR = negate (sq (v - u))
        bR = negate (sq v) * (1 - sq u)
        cR = negate (sq u) * (1 - sq v)
-   in (archimedesQuadrea bB cB aB == 4 * aB * sq u * sq v) &&
-      (archimedesQuadrea bR cR aR == 4 * aR * sq u * sq v)) = True
+   in (quadreaPoly bB cB aB == 4 * aB * sq u * sq v) &&
+      (quadreaPoly bR cR aR == 4 * aR * sq u * sq v)) = True
 prfTripleSpreadBlueAndRedUniversal = Refl
 
 --------------------------------------------------------------------------------
--- 3. COORDINATE-FREE HOUSEHOLDER REFLECTIONS & PLANAR CARTAN-DIEUDONNE ROTORS
+-- 3. COORDINATE-FREE ORTHOGONAL REFLECTIONS & PLANAR DOUBLE-REFLECTION ROTORS
 --------------------------------------------------------------------------------
 
-||| Coordinate-free scaled `g`-orthogonal Householder reflection matrix on active domain `dom`:
+||| Coordinate-free scaled `g`-orthogonal reflection matrix on active domain `dom`:
 ||| `H_g(u) = Q_g(u) * I_dom - 2 * (u >< g u)` over any `Ord k` (`H_g(u)^2 = Q_g(u)^2 * I_dom`).
+||| (Historically: Householder reflection matrix.)
 public export
-householderMatrixOn :
+reflectionMatrixOn :
   {0 uDom : Type} ->
   Ord k =>
   ZeroGroup uDom =>
@@ -189,12 +190,13 @@ householderMatrixOn :
   Box (Box BoxInt k) k ->
   Box BoxInt k ->
   Box (Box BoxInt k) k
-householderMatrixOn dom g u =
+reflectionMatrixOn dom g u =
   let gv = actNestedR g u
       qU = u <.> gv
   in subM (scaleM qU (idNestedOn dom)) (scaleM (MkBoxInt 2) (u >< gv))
 
-||| Matrix-free scaled `g`-orthogonal Householder reflection `v |-> Q_g(u) * v - 2 * <v, u>_g * u` over any `Ord k`.
+||| Matrix-free scaled `g`-orthogonal reflection `v |-> Q_g(u) * v - 2 * <v, u>_g * u` over any `Ord k`.
+||| (Historically: Householder reflection.)
 public export
 reflectVector : Ord k => Box (Box BoxInt k) k -> Box BoxInt k -> Box BoxInt k -> Box BoxInt k
 reflectVector g u v =
@@ -205,6 +207,7 @@ reflectVector g u v =
 
 ||| Coordinate-free orientation-preserving planar `SO(g)` / Lorentz rotor matrix `H_g(u2) * H_g(u1)`
 ||| on active domain `dom` over any `Ord k`, scaling `metricQuadrance g` by `(Q_g(u1) * Q_g(u2))^2`.
+||| (Historically: Cartan-Dieudonne double-reflection rotor.)
 public export
 rotorMatrixOn :
   {0 uDom : Type} ->
@@ -215,9 +218,10 @@ rotorMatrixOn :
   (u1, u2 : Box BoxInt k) ->
   Box (Box BoxInt k) k
 rotorMatrixOn dom g u1 u2 =
-  composeNested (householderMatrixOn dom g u2) (householderMatrixOn dom g u1)
+  composeNested (reflectionMatrixOn dom g u2) (reflectionMatrixOn dom g u1)
 
 ||| Matrix-free coordinate-free planar `SO(g)` / Lorentz rotor action `H_g(u2) (H_g(u1) v)` over any `Ord k`.
+||| (Historically: Cartan-Dieudonne double-reflection rotor.)
 public export
 rotatePlanarVector : Ord k => Box (Box BoxInt k) k -> (u1, u2 : Box BoxInt k) -> Box BoxInt k -> Box BoxInt k
 rotatePlanarVector g u1 u2 v = reflectVector g u2 (reflectVector g u1 v)
@@ -273,20 +277,6 @@ lightConeRecBox : (t, x : BoxInt) -> RecBox BoxInt
 lightConeRecBox t x =
   wrapRecBox (scalarKeyRecBox (t + x)) <+> wrapRecBox (scalarKeyRecBox (t - x))
 
-||| Scale-free projective signed trace invariant `sgn(tr) * tr^2 / (dim * tr(W * adj(W)))`
-||| of any `dim`-dimensional nested `Box (Box BoxInt a) a` Wilson loop.
-public export
-wilsonSignedTraceBoxProp :
-  Ord a =>
-  (dim : BoxInt) ->
-  (adj : Box (Box BoxInt a) a -> Box (Box BoxInt a) a) ->
-  Box (Box BoxInt a) a ->
-  Proportion
-wilsonSignedTraceBoxProp dim adj w =
-  let tr  = traceNested w
-      nrm = traceNested (composeNested w (adj w))
-  in MkProportion (tr * abs tr) (dim * nrm)
-
 public export
 checkBlueRotorAndReflection : Bool
 checkBlueRotorAndReflection =
@@ -297,7 +287,7 @@ checkBlueRotorAndReflection =
       v0   = fromSeqBox {n = 3} [3, -2, 5]
       w0   = actNestedR rotM v0
       n1   = metricQuadrance blueMetric u1 * metricQuadrance blueMetric u2
-      refl = householderMatrixOn uAll blueMetric uAll
+      refl = reflectionMatrixOn uAll blueMetric uAll
   in (w0 == rotatePlanarVector blueMetric u1 u2 v0) &&
      (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
      isSymNested refl &&

@@ -384,20 +384,20 @@ public export
 sq : Num r => r -> r
 sq x = x * x
 
-||| Polarized Archimedes' quadrea polynomial:
-||| `A(Q1, Q2, Q3) = 4 Q1 Q2 - (Q1 + Q2 - Q3)^2`.
-||| Works identically over integer quadrances (`BoxInt`) and free polynomial rings (`Box BoxInt (Space n)`).
+||| Polarized triangle area-squared polynomial `A(Q1, Q2, Q3) = 4 Q1 Q2 - (Q1 + Q2 - Q3)^2`
+||| over integer quadrances (`BoxInt`) or polynomial rings (`Box BoxInt (Space n)`).
+||| (Historically: Archimedes' quadrea / Heron-Archimedes formula.)
 public export
-archimedesQuadrea : (Num r, Neg r) => r -> r -> r -> r
-archimedesQuadrea q1 q2 q3 =
+quadreaPoly : (Num r, Neg r) => r -> r -> r -> r
+quadreaPoly q1 q2 q3 =
   let d = q1 + q2 - q3
   in fromInteger 4 * q1 * q2 - d * d
 
-||| Archimedes' quadrea of triangle `(0, v1, v2)` under any symmetric nested `Box` metric `g`.
+||| Quadrea of triangle `(0, v1, v2)` under any symmetric nested `Box` metric `g`.
 public export
 triangleQuadrea : Ord k => Box (Box BoxInt k) k -> (v1, v2 : Box BoxInt k) -> BoxInt
 triangleQuadrea g v1 v2 =
-  archimedesQuadrea (metricQuadrance g v1) (metricQuadrance g v2) (metricQuadrance g (subM v2 v1))
+  quadreaPoly (metricQuadrance g v1) (metricQuadrance g v2) (metricQuadrance g (subM v2 v1))
 
 ||| Drops index `FZ` from a `Fin (S n)` `Box` by shifting tail keys `FS i -> i`.
 public export
@@ -449,30 +449,31 @@ public export
         Nothing     => False) = True
 prfEdgeKeyRoundTrip = Refl
 
-||| Universal `QTT 0` equivalence of symmetric and polarized Archimedes forms in `Z[q1, q2, q3]`.
+||| Universal `QTT 0` equivalence of symmetric and polarized quadrea forms in `Z[q1, q2, q3]`.
+||| (Historically: symmetric vs. polarized Archimedes quadrea identity.)
 public export
-0 prfArchimedesSymmetryUniversal :
+0 prfQuadreaSymmetryUniversal :
   (let q1      = polyVar {n = 3} FZ
        q2      = polyVar {n = 3} (FS FZ)
        q3      = polyVar {n = 3} (FS (FS FZ))
        s       = q1 + q2 + q3
        symForm = s * s - fromInteger 2 * (sq q1 + sq q2 + sq q3)
-   in symForm == archimedesQuadrea q1 q2 q3) = True
-prfArchimedesSymmetryUniversal = Refl
+   in symForm == quadreaPoly q1 q2 q3) = True
+prfQuadreaSymmetryUniversal = Refl
 
-||| Universal `QTT 0` proof of Wildberger's Triple Quad Formula over all commutative rings:
+||| Universal `QTT 0` proof of the Triple Quad Formula over all commutative rings:
 ||| for 3 collinear 1D displacements `d1, d2` (`q1 = d1^2, q2 = d2^2, q3 = (d1 + d2)^2`) in `Z[d1, d2]`,
-||| `A(q1, q2, q3) == 0`.
+||| `A(q1, q2, q3) == 0`. (Historically: Wildberger's Rational Trigonometry Triple Quad Formula.)
 public export
 0 prfTripleQuadUniversal :
   (let d1 = polyVar {n = 2} FZ
        d2 = polyVar {n = 2} (FS FZ)
-   in archimedesQuadrea (sq d1) (sq d2) (sq (d1 + d2)) == BoxLeaf) = True
+   in quadreaPoly (sq d1) (sq d2) (sq (d1 + d2)) == BoxLeaf) = True
 prfTripleQuadUniversal = Refl
 
-||| Universal `QTT 0` proof of Wildberger's Chromogeometry Three-Fold Quadrea Theorem
-||| in `Z[x1, y1, x2, y2]` for triangle `(0,0), (x1,y1), (x2,y2)`:
-||| `A_Blue == -A_Red == -A_Green`.
+||| Universal `QTT 0` proof of the Three-Fold Quadrea Theorem in `Z[x1, y1, x2, y2]`
+||| for triangle `(0,0), (x1,y1), (x2,y2)`: `A_Blue == -A_Red == -A_Green`.
+||| (Historically: Wildberger's Chromogeometry Three-Fold Quadrea Theorem.)
 public export
 0 prfThreeFoldQuadreaUniversal :
   (let x1 = polyVar {n = 4} FZ
@@ -481,9 +482,9 @@ public export
        y2 = polyVar {n = 4} (FS (FS (FS FZ)))
        dx = x2 - x1
        dy = y2 - y1
-       ab = archimedesQuadrea (sq x2 + sq y2) (sq x1 + sq y1) (sq dx + sq dy)
-       ar = archimedesQuadrea (sq x2 - sq y2) (sq x1 - sq y1) (sq dx - sq dy)
-       ag = archimedesQuadrea (2 * x2 * y2)   (2 * x1 * y1)   (2 * dx * dy)
+       ab = quadreaPoly (sq x2 + sq y2) (sq x1 + sq y1) (sq dx + sq dy)
+       ar = quadreaPoly (sq x2 - sq y2) (sq x1 - sq y1) (sq dx - sq dy)
+       ag = quadreaPoly (2 * x2 * y2)   (2 * x1 * y1)   (2 * dx * dy)
    in ((ab + ar) == BoxLeaf) && ((ab + ag) == BoxLeaf)) = True
 prfThreeFoldQuadreaUniversal = Refl
 

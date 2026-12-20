@@ -19,12 +19,12 @@ import FinScSpaceTime.Dynamics.ClosedUniverse
 --      5. Localized Sub-Config      : `{ wrapRecBox pos : +1, { pay : -2 } : +2 }` (`mkLocalizedKey`)
 --------------------------------------------------------------------------------
 
-||| Symmetric root-storage channel wrap weight (`LoadChan -> +1`, `ThrottleChan -> -1`).
+||| Symmetric root-storage channel wrap weight (`1 / loadBox -> +1`, `2 / throttleBox -> -1`, `0 / polarityBox -> Nothing`).
 public export
-symChannelWrapSign : StateChannel -> Maybe BoxInt
-symChannelWrapSign LoadChan     = Just (MkBoxInt 1)
-symChannelWrapSign ThrottleChan = Just (MkBoxInt (-1))
-symChannelWrapSign PolChan      = Nothing
+symChannelWrapSign : Fin 3 -> Maybe BoxInt
+symChannelWrapSign FZ      = Nothing
+symChannelWrapSign (FS FZ) = Just (MkBoxInt 1)
+symChannelWrapSign _       = Just (MkBoxInt (-1))
 
 ||| Pure signed wrapped channel key `wrapRecBox { m : w }` inside `Configuration`.
 public export
@@ -105,7 +105,7 @@ unpackRecBoxToSymBox =
     BoxLeaf
 
 ||| Packs `EvolutionState (RecBox BoxInt)` cleanly into ONE zero-sum `Configuration` root
-||| with ZERO synthetic tags and `O(1)` zero-copy sealing across `StateChannel`.
+||| with ZERO synthetic tags and `O(1)` zero-copy sealing across `Fin 3` channels.
 public export
 packEvolutionStateToRoot : Configuration -> EvolutionState (RecBox BoxInt) -> Configuration
 packEvolutionStateToRoot kept =
@@ -180,18 +180,21 @@ verifyRootBalancedDipoles root =
                     Nothing => True)
            root
 
-||| Counts active streaming peel work on `root : Configuration`:
+||| Single-pass active streaming peel work on `root : Configuration` (zero intermediate `partitionRecBox` trees):
 ||| causal load dipoles and throttle dipoles charge ONLY their outer boundary quanta (`1` per pole).
 public export
 rootActivePeelWork : Configuration -> Nat
-rootActivePeelWork root =
-  let (dipoles, active) =
-        partitionRecBox
-          (\k => case unpackSignedWrapEntry k of
-                   Just (_, w) => w == MkBoxInt 1 || w == MkBoxInt (-1)
-                   Nothing     => False)
-          root
-  in totalL1RecBox dipoles + fastPeelWorkRecBox active
+rootActivePeelWork =
+  foldRecBox
+    (\k, w, acc =>
+       let mag = weightMagnitude w
+       in case unpackSignedWrapEntry k of
+            Just (_, s) =>
+              if s == MkBoxInt 1 || s == MkBoxInt (-1)
+                then acc + mag
+                else acc + mag * S (fastPeelWorkRecBox k)
+            Nothing => acc + mag * S (fastPeelWorkRecBox k))
+    0
 
 ||| Sums `abs mult` of Shape 5 `mkLocalizedKey` frozen relics grouped by their stamped axis `pay`.
 public export

@@ -12,48 +12,24 @@ import FinScSpaceTime.Geometry.GohSpread
 -- 1. EVOLUTION STATE & DERIVED QUADRANCE REDUCTIONS
 --------------------------------------------------------------------------------
 
-||| Orthogonal state channels keyed inside one nested `Box`:
-||| - `PolChan`      : active antisymmetric flux + diagonal polarity
-||| - `LoadChan`     : symmetric retarded 1-hop interaction load
-||| - `ThrottleChan` : symmetric Bresenham accumulator
-public export
-data StateChannel = PolChan | LoadChan | ThrottleChan
-
-public export
-stateChannelRank : StateChannel -> Nat
-stateChannelRank PolChan      = 0
-stateChannelRank LoadChan     = 1
-stateChannelRank ThrottleChan = 2
-
-public export
-Eq StateChannel where
-  (==) = eqBy stateChannelRank
-
-public export
-Ord StateChannel where
-  compare = compareBy stateChannelRank
-
-public export
-Show StateChannel where
-  show PolChan      = "Pol"
-  show LoadChan     = "Load"
-  show ThrottleChan = "Thr"
-
-||| Three-channel nested evolution state as one parent-child `Box`:
-||| inherits `Eq`, `Ord`, `Show`, `Semigroup`, `Monoid`, `ZeroGroup`, and `MultisetAlgebra BoxInt`.
+||| Three-channel nested evolution state as one `Fin 3`-indexed parent-child `Box`:
+||| - `0` (`polarityBox`) : active antisymmetric flux + diagonal polarity
+||| - `1` (`loadBox`)     : symmetric retarded 1-hop interaction load
+||| - `2` (`throttleBox`) : symmetric pacing accumulator (historically Bresenham pacing)
+||| Inherits `Eq`, `Ord`, `Show`, `Semigroup`, `Monoid`, `ZeroGroup`, and `MultisetAlgebra BoxInt`.
 public export
 EvolutionState : Type -> Type
-EvolutionState k = Box (Box (Box BoxInt k) k) StateChannel
+EvolutionState k = Box (Box (Box BoxInt k) k) (Fin 3)
 
 public export
 polarityBox, loadBox, throttleBox : Ord k => EvolutionState k -> Box (Box BoxInt k) k
-polarityBox = lookupBox PolChan
-loadBox     = lookupBox LoadChan
-throttleBox = lookupBox ThrottleChan
+polarityBox = lookupBox FZ
+loadBox     = lookupBox (FS FZ)
+throttleBox = lookupBox (FS (FS FZ))
 
 public export
 mkEvolutionState : Ord k => (pol, load, thr : Box (Box BoxInt k) k) -> EvolutionState k
-mkEvolutionState pol load thr = fromListBox [(PolChan, pol), (LoadChan, load), (ThrottleChan, thr)]
+mkEvolutionState pol load thr = fromSeqBox {n = 3} [pol, load, thr]
 
 ||| Sterling recognition predicate certifying canonical AVL, zero-pruning, and symmetry invariants across all 3 channels.
 public export
@@ -62,8 +38,8 @@ isCanonicalEvolutionState =
   allBox (\chan, m =>
             isCanonicalNestedBox m &&
             case chan of
-              PolChan => isAntisymNested (offDiagNested m)
-              _       => isSymNested m)
+              FZ => isAntisymNested (offDiagNested m)
+              _  => isSymNested m)
 
 ||| Total quadrance `2 * sum p(a)^2 + sum_{a < b} u_{ab}^2` computed from `quadranceOf pol`.
 public export
@@ -104,7 +80,7 @@ stateActiveWork = foldBox (\_, chanBox, acc => acc + nestedNodeCount chanBox) 0
 public export
 seedDipoleSites : Ord k => (pPos, pNeg : k) -> (amp : BoxInt) -> EvolutionState k
 seedDipoleSites pPos pNeg amp =
-  singletonBox PolChan (subM (singletonNestedBox pPos pPos amp) (singletonNestedBox pNeg pNeg amp))
+  singletonBox FZ (subM (singletonNestedBox pPos pPos amp) (singletonNestedBox pNeg pNeg amp))
 
 ||| Seeds an oscillating bound polarity dipole (`+amp` at `posVec`, `-amp` at `negVec`).
 public export
@@ -144,13 +120,13 @@ seedDirectedPulse ax center@(x0 :: rest) transAxis amp =
                   , (e3, e4, MkBoxInt 2)
                   , (e4, e5, MkBoxInt 2)
                   ]
-  in singletonBox PolChan (shiftConvolveNested rowPol tEnv)
+  in singletonBox FZ (shiftConvolveNested rowPol tEnv)
 
 ||| Seeds a balanced zero-sum antisymmetric directed-edge flux link `srcVec -> dstVec` with weight `u`.
 public export
 seedEdgeFlux : {n : Nat} -> Ord k => AxisBasis k -> (srcVec, dstVec : Space n) -> (u : BoxInt) -> EvolutionState k
 seedEdgeFlux ax srcVec dstVec u =
-  singletonBox PolChan (setMirroredEdge negWeight (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf)
+  singletonBox FZ (setMirroredEdge negWeight (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf)
 
 --------------------------------------------------------------------------------
 -- 3. PARAMETER-FREE SIMPLEX RETARDED LOAD & MUTUAL INTERIOR PACING
@@ -386,7 +362,7 @@ injectRelicBond ax u k amp =
           Nothing     =>
             let s = ax.fromSiteRecBox (projectToSiteRecBox k)
             in (s, combine s (ax.axisStep (axisAtom 0)))
-  in u <+> singletonBox PolChan (setMirroredEdge negWeight posA posB amp BoxLeaf)
+  in u <+> singletonBox FZ (setMirroredEdge negWeight posA posB amp BoxLeaf)
 
 ||| Coupled two-multiset boundary flow under the universal dynamics law:
 ||| external reservoir `eSrc : Configuration` peels 1 bond quantum (`qAmp`, quadrance `qAmp^2`) per tick
@@ -426,7 +402,7 @@ stepCoupledUniversePair ax seam qAmp (uA, uB) =
         else tdiv2Box w
       deltaPol = mapPruneNestedBox clampQ
                    (maskByNestedBox (subM (polarityBox uA) (polarityBox uB)) seam)
-      deltaSt  = singletonBox PolChan deltaPol
+      deltaSt  = singletonBox FZ deltaPol
       (nA, (yA, sA)) = stepDynamics ax (subM uA deltaSt)
       (nB, (yB, sB)) = stepDynamics ax (uB <+> deltaSt)
   in if yA + yB == 0 && sA + sB == 0
