@@ -59,6 +59,22 @@ public export
 subProportion : Proportion -> Proportion -> Proportion
 subProportion p1 (MkProportion n2 d2) = addProportion p1 (MkProportion (negate n2) d2)
 
+||| Exact division-free affine product (`[0 : 0]` if either operand is non-affine).
+public export
+mulProportion : Proportion -> Proportion -> Proportion
+mulProportion p1@(MkProportion n1 d1) p2@(MkProportion n2 d2) =
+  if not (isAffineRatio p1 && isAffineRatio p2)
+    then MkProportion 0 0
+    else MkProportion (n1 * n2) (d1 * d2)
+
+||| Exact division-free affine quotient (`[0 : 0]` if either operand is non-affine or divisor is zero).
+public export
+divProportion : Proportion -> Proportion -> Proportion
+divProportion p1@(MkProportion n1 d1) p2@(MkProportion n2 d2) =
+  if not (isAffineRatio p1 && isAffineRatio p2) || boxIsZero n2
+    then MkProportion 0 0
+    else MkProportion (n1 * d2) (d1 * n2)
+
 public export
 cmpAffineProportion : Proportion -> Proportion -> Maybe Ordering
 cmpAffineProportion p1 p2 =
@@ -388,3 +404,19 @@ checkGeneralZ2AndCaretLaw =
 public export
 0 prfGeneralZ2AndCaretLaw : FinScSpaceTime.Geometry.Projective.checkGeneralZ2AndCaretLaw = True
 prfGeneralZ2AndCaretLaw = Refl
+
+public export
+checkProportionFieldOps : Bool
+checkProportionFieldOps =
+  let a = MkProportion 2 3
+      b = MkProportion 4 5
+      zero = MkProportion 0 1
+      bad  = MkProportion 0 0
+  in (mulProportion a b == MkProportion 8 15) &&
+     (divProportion (mulProportion a b) b == a) &&
+     (divProportion a zero == bad) &&
+     (mulProportion a bad == bad)
+
+public export
+0 prfProportionFieldOps : FinScSpaceTime.Geometry.Projective.checkProportionFieldOps = True
+prfProportionFieldOps = Refl
