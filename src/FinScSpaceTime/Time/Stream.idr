@@ -92,7 +92,7 @@ paceStreamSteps ticks budget load bal =
 -- 3. BOUND EXHAUSTION & TIME-HORIZON FREEZE-OUT
 ------------------------------------------------------------------------
 
-||| Termination classification when a `Stream` halts and freezes out into a static relic.
+||| Termination classification when a `Stream` halts and freezes out into a static residue.
 public export
 data StreamFreezeReason : Type where
   YieldExhausted     : StreamFreezeReason
@@ -123,25 +123,25 @@ mkStreamStats : (tick, yields, steps, skips, remYield, remSteps : Nat) -> Stream
 mkStreamStats tk ys st sk ry rs =
   fromSeqBox {n = 6} [cast tk, cast ys, cast st, cast sk, cast ry, cast rs]
 
-||| Certified static relic produced when a dynamic `Stream` exhausts its bound or completes.
+||| Certified static residue produced when a dynamic `Stream` exhausts its bound or completes.
 public export
 record SolidifiedStream (a : Type) where
   constructor MkSolidifiedStream
-  relicState   : a
+  residueState : a
   freezeReason : StreamFreezeReason
   streamStats  : StreamStats
 
 public export
 Eq a => Eq (SolidifiedStream a) where
   s1 == s2 =
-    s1.relicState == s2.relicState &&
+    s1.residueState == s2.residueState &&
     s1.freezeReason == s2.freezeReason &&
     s1.streamStats == s2.streamStats
 
 public export
 Show a => Show (SolidifiedStream a) where
   show s =
-    "SolidifiedStream(state=" ++ show s.relicState ++
+    "SolidifiedStream(state=" ++ show s.residueState ++
     ", reason=" ++ show s.freezeReason ++
     ", stats=" ++ show s.streamStats ++ ")"
 
@@ -201,10 +201,10 @@ freezeStreamWith yieldBound stepBudget combine initAcc (MkStream start at) =
                  StreamYield term => (StreamYield (S tk, combine term acc), 1, 0))
             (start, initAcc)
   in MkSolidifiedStream
-       (snd r.relicState)
+       (snd r.residueState)
        r.freezeReason
        (mkStreamStats
-          (fst r.relicState)
+          (fst r.residueState)
           (ssYieldsUsed r)
           (ssStepsUsed r)
           (ssSkipsUsed r)

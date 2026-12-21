@@ -224,20 +224,8 @@ emergentAxisOrbit = unfoldOrbit 8 BoxLeaf Prelude.Nil
         Just axN => unfoldOrbit rem (setBox axN (MkBoxInt 1) axes) (Prelude.(::) axN acc)
 
 --------------------------------------------------------------------------------
--- 2. SPARSE COORDINATE BASES (`Space n` & `(RecBox BoxInt)`)
+-- 2. SPARSE COORDINATE STENCILS (`Space n` & `Configuration`)
 --------------------------------------------------------------------------------
-
-||| Pure multiset spatial basis shared across `GroupCoord k` coordinates (`Space n` and `(RecBox BoxInt)`).
-public export
-record AxisBasis (k : Type) where
-  constructor MkAxisBasis
-  baseAxes          : Box BoxInt (RecBox BoxInt)
-  allowEmergentAxes : Bool
-  axisStep          : (RecBox BoxInt) -> k
-  isOddAxis         : (RecBox BoxInt) -> k -> Bool
-  toSiteRecBox        : k -> RecBox BoxInt
-  fromSiteRecBox      : (RecBox BoxInt) -> k
-  unitAxes          : Box BoxInt k
 
 public export
 mkRecBoxCoord : {n : Nat} -> Space n -> Configuration
@@ -245,85 +233,38 @@ mkRecBoxCoord =
   foldSpaceWithFin (\i, c, acc => acc <+> scaleM (signedToBoxInt c) (wrapRecBox (axisAtom (finToNat i)))) emptyRecBox
 
 public export
-coordAlong : AxisBasis k -> (RecBox BoxInt) -> k -> BoxInt
-coordAlong ax axKey pos = lookupRecBox axKey (ax.toSiteRecBox pos)
-
-public export
-mkCoord : {n : Nat} -> AxisBasis k -> Space n -> k
-mkCoord ax = ax.fromSiteRecBox . mkRecBoxCoord
-
-public export
-siteAxisAtoms : (RecBox BoxInt) -> Box BoxInt (RecBox BoxInt)
+siteAxisAtoms : Configuration -> Box BoxInt Configuration
 siteAxisAtoms = foldRecBox (\k, _, acc => if isAxisAtom k then setBox k (MkBoxInt 1) acc else acc) BoxLeaf
 
-||| Unions `ax.baseAxes` with all emergent positive axis atoms `{ [] : i }` present in `pol`.
 public export
-activeAxisAtomsOf : AxisBasis k -> Box (Box BoxInt k) k -> Box BoxInt (RecBox BoxInt)
-activeAxisAtomsOf ax pol =
-  if not ax.allowEmergentAxes
-    then ax.baseAxes
-    else supportBox (ax.baseAxes <+>
-                     foldMapNestedBox (\a, b, _ => siteAxisAtoms (ax.toSiteRecBox a) <+> siteAxisAtoms (ax.toSiteRecBox b)) pol)
-
-public export
-activeUnitAxesFromAtoms : GroupCoord k => AxisBasis k -> Box BoxInt (RecBox BoxInt) -> Box BoxInt k
-activeUnitAxesFromAtoms ax atoms =
-  if not ax.allowEmergentAxes || atoms == ax.baseAxes
-    then ax.unitAxes
-    else unitStencilBox ax.axisStep atoms
-
-public export
-activeUnitAxesOf : GroupCoord k => AxisBasis k -> Box (Box BoxInt k) k -> Box BoxInt k
-activeUnitAxesOf ax pol =
-  if not ax.allowEmergentAxes
-    then ax.unitAxes
-    else activeUnitAxesFromAtoms ax (activeAxisAtomsOf ax pol)
-
-||| Builds an `AxisBasis k` over any `GroupCoord k`.
-public export
-mkAxisBasis :
-  GroupCoord k =>
-  (allowEmergent : Bool) ->
-  (axes          : Box BoxInt (RecBox BoxInt)) ->
-  (stepFn        : (RecBox BoxInt) -> k) ->
-  (oddFn         : (RecBox BoxInt) -> k -> Bool) ->
-  (toRec         : k -> RecBox BoxInt) ->
-  (fromRec       : RecBox BoxInt -> k) ->
-  AxisBasis k
-mkAxisBasis allowEmergent axes stepFn oddFn toRec fromRec =
-  MkAxisBasis axes allowEmergent stepFn oddFn toRec fromRec (unitStencilBox stepFn axes)
-
-public export
-baseAxesN : Nat -> Box BoxInt (RecBox BoxInt)
+baseAxesN : Nat -> Box BoxInt Configuration
 baseAxesN Z     = BoxLeaf
 baseAxesN (S k) = setBox (axisAtom k) (MkBoxInt 1) (baseAxesN k)
 
-||| Dimension-uniform coordinate basis for `Space n` (`1D`, `2D`, `3D`, `ND`).
+||| Unions `baseAxesN minDim` with all emergent operator-axis atoms present in `pol`.
 public export
-spaceBasis : {n : Nat} -> AxisBasis (Space n)
-spaceBasis {n} =
-  mkAxisBasis
-    False
-    (baseAxesN n)
-    (\axKey => maybe (zeroSpace n) unitSpace (atomToFin axKey))
-    (\axKey, pos => maybe False (\i => isOddSigned (indexSpace i pos)) (atomToFin axKey))
-    mkRecBoxCoord
-    (\m => tabulateSpace (\i => cast (lookupRecBox (axisAtom (finToNat i)) m)))
+activeAxisAtomsOf : (minDim : Nat) -> Box (Box BoxInt Configuration) Configuration -> Box BoxInt Configuration
+activeAxisAtomsOf minDim pol =
+  supportBox (baseAxesN minDim <+>
+              foldMapNestedBox (\a, b, _ => siteAxisAtoms a <+> siteAxisAtoms b) pol)
 
 public export
-recBoxBasis : Nat -> AxisBasis (RecBox BoxInt)
-recBoxBasis dim =
-  mkAxisBasis
-    True
-    (baseAxesN dim)
-    wrapRecBox
-    (\axKey, pos => isOddBox (lookupRecBox axKey pos))
-    id
-    projectToSiteRecBox
+activeUnitAxesFromAtoms : Box BoxInt Configuration -> Box BoxInt Configuration
+activeUnitAxesFromAtoms = unitStencilBox wrapRecBox
 
 public export
-emptyAxisBasis : AxisBasis Configuration
-emptyAxisBasis = recBoxBasis 0
+activeUnitAxesOf : (minDim : Nat) -> Box (Box BoxInt Configuration) Configuration -> Box BoxInt Configuration
+activeUnitAxesOf minDim = activeUnitAxesFromAtoms . activeAxisAtomsOf minDim
+
+||| Direct `O(n)` nearest-neighbor unit stencil `{ +e_i : 1, -e_i : 1 }` on `Space n`.
+public export
+spaceUnitAxes : {n : Nat} -> Box BoxInt (Space n)
+spaceUnitAxes {n} = unitStencilBox unitSpace (finSupportBox n)
+
+||| Nearest-neighbor unit stencil on `Configuration` for the first `minDim` operator-axes.
+public export
+configUnitAxes : (minDim : Nat) -> Box BoxInt Configuration
+configUnitAxes minDim = unitStencilBox wrapRecBox (baseAxesN minDim)
 
 --------------------------------------------------------------------------------
 -- 3. AFFINE DISPLACEMENTS, SYMMETRIC METRIC MAXELS & CHROMOGEOMETRY

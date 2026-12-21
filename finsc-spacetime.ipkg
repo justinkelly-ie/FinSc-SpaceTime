@@ -15,6 +15,5 @@ modules = FinScSpaceTime.Time.Horizon
         , FinScSpaceTime.Geometry.Projective
         , FinScSpaceTime.Geometry.GohSpread
         , FinScSpaceTime.Dynamics.Evolution
-        , FinScSpaceTime.Dynamics.ClosedUniverse
-        , FinScSpaceTime.Dynamics.HereditaryUniverse
+        , FinScSpaceTime.Dynamics.Universe
         , FinScSpaceTime

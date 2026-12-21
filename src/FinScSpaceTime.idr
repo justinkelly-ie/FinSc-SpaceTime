@@ -6,7 +6,6 @@ import public FinScSpaceTime.Geometry.Affine
 import public FinScSpaceTime.Geometry.Projective
 import public FinScSpaceTime.Geometry.GohSpread
 import public FinScSpaceTime.Dynamics.Evolution
-import public FinScSpaceTime.Dynamics.ClosedUniverse
-import public FinScSpaceTime.Dynamics.HereditaryUniverse
+import public FinScSpaceTime.Dynamics.Universe
 
 %default total
