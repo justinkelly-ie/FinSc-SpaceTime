@@ -275,13 +275,13 @@ public export
 polyVar : {n : Nat} -> Fin n -> Box BoxInt (Space n)
 polyVar i = singletonBox (unitSpace i) (MkBoxInt 1)
 
-||| Canonical symmetric quadrance nested `Box` of `pol`:
+||| Canonical symmetric quadrance nested `Box` of `pol` over any ring `r`:
 ||| diagonal `p(a)` holds `2 * p(a)^2` and off-diagonal `(a, b)` (`a /= b`) holds `u_{ab}^2`.
 public export
-quadranceOf : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k
+quadranceOf : (Ord k, ZeroGroup r, Num r) => Box (Box r k) k -> Box (Box r k) k
 quadranceOf pol =
-  let (diagSq, offSq) = partitionDiagOffNested (pol .*. pol)
-  in scaleM (MkBoxInt 2) diagSq <+> offSq
+  let (diagSq, offSq) = partitionDiagOffNested (mapPruneNestedBox (\w => w * w) pol)
+  in mapPruneNestedBox (fromInteger 2 *) diagSq <+> offSq
 
 ||| Bilinear dot product `u^T g v` evaluated over any nested `Box (Box c k) k`.
 public export

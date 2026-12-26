@@ -77,10 +77,16 @@ stateActiveWork = foldBox (\_, chanBox, acc => acc + nestedNodeCount chanBox) 0
 -- 2. BALANCED ZERO-SUM EXCITATIONS & BOUND DIPOLES (ND OVER `Space n`)
 --------------------------------------------------------------------------------
 
+||| Ring- and coordinate-polymorphic balanced diagonal dipole `+{pPos : amp} - {pNeg : amp}`.
+public export
+dipolePolarityBox : (Ord k, ZeroGroup r) => (pPos, pNeg : k) -> (amp : r) -> Box (Box r k) k
+dipolePolarityBox pPos pNeg amp =
+  subBox (singletonNestedBox pPos pPos amp) (singletonNestedBox pNeg pNeg amp)
+
 public export
 seedDipoleSites : (pPos, pNeg : Configuration) -> (amp : BoxInt) -> EvolutionState
 seedDipoleSites pPos pNeg amp =
-  singletonBox FZ (subM (singletonNestedBox pPos pPos amp) (singletonNestedBox pNeg pNeg amp))
+  singletonBox FZ (dipolePolarityBox pPos pNeg amp)
 
 ||| Seeds an oscillating bound polarity dipole (`+amp` at `posVec`, `-amp` at `negVec`).
 public export
@@ -418,18 +424,35 @@ stepCoupledUniversePair minDim seam qAmp (uA, uB) =
 -- 4. COMPILE-TIME QTT 0 ALGEBRAIC INVARIANTS
 --------------------------------------------------------------------------------
 
+||| Universal symbolic polynomial check (`Z[amp]`): for ANY amplitude `amp`,
+||| a distinct-site bound dipole has identically zero net polarity.
 public export
-0 prfBoundDipoleZeroNet :
-  FinScSpaceTime.Dynamics.Evolution.statePolarityNet
-    (FinScSpaceTime.Dynamics.Evolution.seedBoundDipole [0, 0] [0, 1] 10) = 0
-prfBoundDipoleZeroNet = Refl
+checkBoundDipoleZeroNet : Bool
+checkBoundDipoleZeroNet =
+  let ampP = polyVar {n = 1} FZ
+      polP = dipolePolarityBox vacKey0 vacKey1 ampP
+  in (traceNested polP == BoxLeaf) &&
+     (statePolarityNet (seedDipoleSites vacKey0 vacKey1 10) == 0)
 
 public export
-0 prfQuadranceBoxTotalMass :
-  (let dp = FinScSpaceTime.Dynamics.Evolution.seedBoundDipole [0, 0] [0, 1] 10
-       qM = FinScSpaceTime.Geometry.Affine.quadranceOf (FinScSpaceTime.Dynamics.Evolution.polarityBox dp)
-   in (FinScBox.Box.totalMassBox (FinScBox.NestedBox.contractRNested qM) == MkBoxInt 400) &&
-      (FinScSpaceTime.Dynamics.Evolution.stateQuadrance dp == 400)) = True
+0 prfBoundDipoleZeroNet : FinScSpaceTime.Dynamics.Evolution.checkBoundDipoleZeroNet = True
+prfBoundDipoleZeroNet = Refl
+
+||| Universal symbolic polynomial check (`Z[amp]`): for ANY amplitude `amp`,
+||| distinct-site dipole quadrance equals `4 * amp^2` with zero off-diagonal flux quadrance.
+public export
+checkQuadranceBoxTotalMass : Bool
+checkQuadranceBoxTotalMass =
+  let ampP      = polyVar {n = 1} FZ
+      polP      = dipolePolarityBox vacKey0 vacKey1 ampP
+      qM        = quadranceOf polP
+      expectedQ = fromInteger 4 * ampP * ampP
+  in (totalMassBox (contractRNested qM) == expectedQ) &&
+     (offDiagNested qM == BoxLeaf) &&
+     (stateQuadrance (seedDipoleSites vacKey0 vacKey1 10) == 400)
+
+public export
+0 prfQuadranceBoxTotalMass : FinScSpaceTime.Dynamics.Evolution.checkQuadranceBoxTotalMass = True
 prfQuadranceBoxTotalMass = Refl
 
 public export
