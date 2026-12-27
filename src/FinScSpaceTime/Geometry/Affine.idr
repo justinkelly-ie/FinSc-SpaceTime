@@ -293,6 +293,11 @@ public export
 metricQuadrance : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box c k -> c
 metricQuadrance g v = metricDot g v v
 
+||| Ring-valued metric quadrance `Q_g(v) = v^T g v` over any `(ZeroGroup r, Num r)`.
+public export
+metricRingQuadrance : (Ord k, ZeroGroup r, Num r) => Box (Box r k) k -> Box r k -> r
+metricRingQuadrance g v = dotRingBox v (actRingNestedR g v)
+
 ||| Coordinate-free Gram nested `Box` `G_{ij} = <v_i, v_j>_g` (`B * g * B^T`) over any basis rows `basisRows`.
 public export
 gramMatrix :
