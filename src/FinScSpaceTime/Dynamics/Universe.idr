@@ -59,13 +59,6 @@ closeClosed0D (MkClosedBox s) = App1.pure s
 --      5. Bound-Matter Residue     : `{ wrapRecBox pos : +1, { internal : -2 } : +2 }` (`mkMatterKey`)
 --------------------------------------------------------------------------------
 
-||| Symmetric root-storage channel wrap weight (`1 / loadBox -> +1`, `2 / throttleBox -> -1`, `0 / polarityBox -> Nothing`).
-public export
-symChannelWrapSign : Fin 3 -> Maybe BoxInt
-symChannelWrapSign FZ      = Nothing
-symChannelWrapSign (FS FZ) = Just (MkBoxInt 1)
-symChannelWrapSign _       = Just (MkBoxInt (-1))
-
 ||| Pure signed wrapped channel key `wrapRecBox { m : w }` inside `Configuration`.
 public export
 mkSignedWrapKey : BoxInt -> Configuration -> Configuration
@@ -95,17 +88,6 @@ mkMatterKey pos internal =
 public export
 unpackMatterKey : Configuration -> Maybe (Configuration, Configuration)
 unpackMatterKey = extractSignedPair (MkBoxInt 1) (MkBoxInt 2) (MkBoxInt 1) (MkBoxInt (-2))
-
-||| Extracts and superposes localized bound-matter residue payloads at native site `targetPos : Configuration`
-||| (respecting multiplicity weights `w` so opposing entries obey `[] = +[] - []`).
-public export
-lookupMatterAt : (targetPos : Configuration) -> Configuration -> Configuration
-lookupMatterAt targetPos =
-  foldMapRecBox
-    (\entry, w =>
-       case unpackMatterKey entry of
-         Just (posM, pay) => if posM == targetPos then scaleM w pay else emptyRecBox
-         Nothing          => emptyRecBox)
 
 --------------------------------------------------------------------------------
 -- 3. ZERO-TAG ZERO-COPY ROOT CODEC (`EvolutionState <-> Configuration`)
@@ -144,52 +126,69 @@ unpackRecBoxToSymBox =
                 Nothing     => acc)
     BoxLeaf
 
-||| Packs `EvolutionState` cleanly into ONE zero-sum `Configuration` root alongside `kept`
-||| (bound-matter residue) with ZERO synthetic tags.
+||| Packs `Fin 4` `EvolutionState` (polarity, load, throttle, and bound-matter residue) cleanly
+||| into ONE zero-sum `Configuration` root alongside any foreign `kept` entries with ZERO synthetic tags.
 public export
 packEvolutionStateToRoot : Configuration -> EvolutionState -> Configuration
 packEvolutionStateToRoot kept =
   foldBox
     (\chan, m, acc =>
-       case symChannelWrapSign chan of
-         Just w  =>
+       case chan of
+         FZ => acc <+> packNestedEntries False m
+         FS FZ =>
            let packed = packNestedEntries True m
            in if isEmptyRecBox packed
                 then acc
-                else acc <+> balancedDipoleRecBox (mkSignedWrapKey w packed) (mkSignedWrapKey w (-packed))
-         Nothing => acc <+> packNestedEntries False m)
+                else acc <+> balancedDipoleRecBox (mkSignedWrapKey 1 packed) (mkSignedWrapKey 1 (-packed))
+         FS (FS FZ) =>
+           let packed = packNestedEntries True m
+           in if isEmptyRecBox packed
+                then acc
+                else acc <+> balancedDipoleRecBox (mkSignedWrapKey (-1) packed) (mkSignedWrapKey (-1) (-packed))
+         FS (FS (FS _)) =>
+           foldNestedBox (\pos, pay, w, a2 => addAtKeyRecBox (mkMatterKey pos pay) w a2) acc m)
     kept
 
-||| Direct single-pass decoder from `root : Configuration` to `(keptMatter, EvolutionState)`
-||| updating only the single target channel per entry.
+||| Direct single-pass decoder from `root : Configuration` to `(foreignKept, EvolutionState)`
+||| decoding all 4 channels (polarity/flux, load, throttle, and `mkMatterKey` bound matter) in one traversal.
 public export
 unpackRootToEvolutionState : Configuration -> (Configuration, EvolutionState)
 unpackRootToEvolutionState root =
-  let (kept, pol, ld, thr) =
-        foldRecBox (\entry, mult, (kAcc, pAcc, lAcc, tAcc) =>
+  let (kept, pol, ld, thr, mat) =
+        foldRecBox (\entry, mult, (kAcc, pAcc, lAcc, tAcc, mAcc) =>
                      if isSiteKey entry
-                       then (kAcc, addAtNestedBox entry entry mult pAcc, lAcc, tAcc)
+                       then (kAcc, addAtNestedBox entry entry mult pAcc, lAcc, tAcc, mAcc)
                        else case unpackEdgeKey entry of
                               Just (a, b) =>
                                 if compare a b == LT
-                                  then (kAcc, addAtMirroredEdge negWeight a b mult pAcc, lAcc, tAcc)
-                                  else (kAcc, pAcc, lAcc, tAcc)
+                                  then (kAcc, addAtMirroredEdge negWeight a b mult pAcc, lAcc, tAcc, mAcc)
+                                  else (kAcc, pAcc, lAcc, tAcc, mAcc)
                               Nothing =>
                                 case unpackSignedWrapEntry entry of
                                   Just (symM, MkBoxInt 1) =>
-                                    (kAcc, pAcc, if mult == MkBoxInt 1 then lAcc <+> unpackRecBoxToSymBox symM else lAcc, tAcc)
+                                    (kAcc, pAcc, if mult == MkBoxInt 1 then lAcc <+> unpackRecBoxToSymBox symM else lAcc, tAcc, mAcc)
                                   Just (symM, MkBoxInt (-1)) =>
-                                    (kAcc, pAcc, lAcc, if mult == MkBoxInt 1 then tAcc <+> unpackRecBoxToSymBox symM else tAcc)
+                                    (kAcc, pAcc, lAcc, if mult == MkBoxInt 1 then tAcc <+> unpackRecBoxToSymBox symM else tAcc, mAcc)
                                   _ =>
-                                    (addAtKeyRecBox entry mult kAcc, pAcc, lAcc, tAcc))
-                  (emptyRecBox, BoxLeaf, BoxLeaf, BoxLeaf)
+                                    case unpackMatterKey entry of
+                                      Just (posM, payM) =>
+                                        (kAcc, pAcc, lAcc, tAcc, addAtNestedBox posM payM mult mAcc)
+                                      Nothing =>
+                                        (addAtKeyRecBox entry mult kAcc, pAcc, lAcc, tAcc, mAcc))
+                  (emptyRecBox, BoxLeaf, BoxLeaf, BoxLeaf, BoxLeaf)
                   root
-  in (kept, mkEvolutionState pol ld thr)
+  in (kept, mkFullEvolutionState pol ld thr mat)
 
-||| Projects a `Configuration` root directly to its 3-channel `EvolutionState`.
+||| Projects a `Configuration` root directly to its 4-channel `EvolutionState`.
 public export
 rootEvolutionState : Configuration -> EvolutionState
 rootEvolutionState = snd . unpackRootToEvolutionState
+
+||| Extracts and superposes localized bound-matter residue payloads at native site `targetPos` via `O(log N)` `lookupBox`.
+public export
+lookupMatterAt : (targetPos : Configuration) -> Configuration -> Configuration
+lookupMatterAt targetPos root =
+  foldMapBox (\pay, w => scaleM w pay) (lookupBox targetPos (matterBox (rootEvolutionState root)))
 
 ||| Verifies explicitly that every active edge pair, load dipole, and throttle dipole
 ||| inside `root` appears with its canonical opposing partner.
@@ -226,140 +225,62 @@ rootActivePeelWork =
             Nothing => acc + mag * S (fastPeelWorkRecBox k))
     0
 
-||| Sums `abs mult` of localized bound-matter residue (`mkMatterKey`) grouped by internal axis `pay`.
+||| Sums `abs mult` of localized bound-matter residue grouped by internal axis via `contractLNested`.
 public export
 matterResidueByAxis : Configuration -> Box BoxInt Configuration
-matterResidueByAxis =
-  foldRecBox
-    (\entry, mult, acc =>
-       case unpackMatterKey entry of
-         Just (_, pay) => addAtKeyBox pay (abs mult) acc
-         Nothing       => acc)
-    BoxLeaf
+matterResidueByAxis = stateMatterByAxis . rootEvolutionState
 
-||| Total rest-mass self-quadrance `sum (2 * w^2)` carried by localized bound-matter residue in `root`.
+||| Total rest-mass self-quadrance `2 * (matter <.> matter)` carried by localized bound-matter residue.
 public export
 matterResidueQuadrance : Configuration -> BoxInt
-matterResidueQuadrance =
-  foldRecBox
-    (\entry, mult, acc =>
-       case unpackMatterKey entry of
-         Just _  => acc + 2 * mult * mult
-         Nothing => acc)
-    0
+matterResidueQuadrance = stateMatterQuadrance . rootEvolutionState
 
-||| Total conserved quadrance (`stateQuadrance (rootEvolutionState root) + matterResidueQuadrance root`).
+||| Total conserved quadrance (`stateQuadrance st + stateMatterQuadrance st`) from a single root unpack.
 public export
 universeTotalQuadrance : Configuration -> BoxInt
 universeTotalQuadrance root =
-  let (kept, st) = unpackRootToEvolutionState root
-  in stateQuadrance st + matterResidueQuadrance kept
+  let st = rootEvolutionState root
+  in stateQuadrance st + stateMatterQuadrance st
 
-||| Rest-mass gravitational load source `2 * mult^2` at `(pos, pos)` for bound-matter residue.
+||| Rest-mass gravitational load source `2 * (row <.> row)` at `(pos, pos)` for bound-matter residue.
 public export
 matterLoadSource : Configuration -> Box (Box BoxInt Configuration) Configuration
-matterLoadSource =
-  foldRecBox
-    (\entry, mult, acc =>
-       case unpackMatterKey entry of
-         Just (pos, _) => if isSiteKey pos then addAtNestedBox pos pos (2 * mult * mult) acc else acc
-         Nothing       => acc)
-    BoxLeaf
+matterLoadSource = stateMatterLoadSource . rootEvolutionState
 
 ||| All emergent spatial axis atoms active across field polarity, bound-matter sites, and internal axes.
 public export
 rootEmergentAxes : Configuration -> Box BoxInt Configuration
 rootEmergentAxes root =
-  let (kept, st) = unpackRootToEvolutionState root
-      fromPol    = activeAxisAtomsOf 0 (polarityBox st)
-      fromRelAx  = matterResidueByAxis kept
-      fromRelPos = foldRecBox
-                     (\entry, _, acc =>
-                        case unpackMatterKey entry of
-                          Just (pos, _) => acc <+> siteAxisAtoms pos
-                          Nothing       => acc)
-                     BoxLeaf
-                     kept
-  in supportBox (fromPol <+> fromRelAx <+> fromRelPos)
+  let st = rootEvolutionState root
+  in supportBox
+       (activeAxisAtomsOf 0 (polarityBox st) <+>
+        stateMatterByAxis st <+>
+        foldMapBox (\pos, _ => siteAxisAtoms pos) (matterBox st))
 
-||| Exothermic (`dQ_res <= dQ_act`) binary `tdiv2Box` bound-matter condensation across
-||| opposing site dipoles (`pA * pB < 0`) and congested edge flux (`|u| >= 2`) once `3+1D` closes.
-public export
-condenseBoundMatter :
-  Configuration ->
-  Configuration ->
-  Configuration ->
-  Box (Box BoxInt Configuration) Configuration ->
-  Configuration ->
-  (Box (Box BoxInt Configuration) Configuration, Configuration)
-condenseBoundMatter axKey posA posB pol0 kept0 =
-  let keyA  = mkMatterKey posA axKey
-      keyB  = mkMatterKey posB axKey
-      curPA = lookupNestedBox posA posA pol0
-      curPB = lookupNestedBox posB posB pol0
-      (pol1, kept1) =
-        if curPA * curPB < 0
-          then let magA  = abs curPA
-                   magB  = abs curPB
-                   dpMag = tdiv2Box (if magA <= magB then magA else magB)
-               in if dpMag <= 0
-                    then (pol0, kept0)
-                    else let dp    = if curPA > 0 then dpMag else negate dpMag
-                             nPA   = curPA - dp
-                             nPB   = curPB + dp
-                             dQAct = 2 * (curPA * curPA + curPB * curPB) - 2 * (nPA * nPA + nPB * nPB)
-                             wA    = lookupRecBox keyA kept0
-                             wB    = lookupRecBox keyB kept0
-                             dQRes = 2 * ((wA + dp) * (wA + dp) - wA * wA) +
-                                     2 * ((wB - dp) * (wB - dp) - wB * wB)
-                         in if dQRes <= dQAct
-                              then ( setNestedBox posB posB nPB (setNestedBox posA posA nPA pol0)
-                                   , kept0 <+> scaleM dp (balancedDipoleRecBox keyA keyB) )
-                              else (pol0, kept0)
-          else (pol0, kept0)
-      curU = lookupNestedBox posA posB pol1
-  in if abs curU >= 2
-       then let du    = tdiv2Box curU
-                remU  = curU - du
-                dQAct = curU * curU - remU * remU
-                wA    = lookupRecBox keyA kept1
-                wB    = lookupRecBox keyB kept1
-                dQRes = 2 * ((wA + du) * (wA + du) - wA * wA) +
-                        2 * ((wB - du) * (wB - du) - wB * wB)
-            in if dQRes <= dQAct
-                 then ( setMirroredEdge negWeight posA posB remU pol1
-                      , kept1 <+> scaleM du (balancedDipoleRecBox keyA keyB) )
-                 else (pol1, kept1)
-       else (pol1, kept1)
-
-||| Multi-sweep closed Universe dispatcher unpacking `root` once, running `steps` sweeps, and repacking once.
+||| Multi-sweep closed Universe dispatcher unpacking `root` once, running `steps` sweeps on `Fin 4` `EvolutionState`, and repacking once.
 public export
 stepUniverseStepsRoot : (minDim, steps : Nat) -> Configuration -> Configuration
 stepUniverseStepsRoot _      Z     root = root
 stepUniverseStepsRoot minDim steps root =
   let (kept0, st0) = unpackRootToEvolutionState root
-      (stF, keptF) = iterateN steps
-                       (\(s, k) =>
-                          let (s1, k1, _) = stepDynamicsWithHook minDim (matterLoadSource k) condenseBoundMatter (s, k)
-                          in (s1, k1))
-                       (st0, kept0)
-  in packEvolutionStateToRoot keptF stF
+      stF          = iterateN steps (fst . stepClosedDynamics minDim) st0
+  in packEvolutionStateToRoot kept0 stF
 
 ||| Single-unpack multi-sweep runner returning `(finalRoot, initTotalQ, maxTotalQ, accumulatedWork)`.
 public export
 stepUniverseStepsTelRoot : (minDim, steps : Nat) -> Configuration -> (Configuration, BoxInt, BoxInt, Nat)
 stepUniverseStepsTelRoot minDim steps root =
-  let (kept0, st0) = unpackRootToEvolutionState root
-      initQ        = stateQuadrance st0 + matterResidueQuadrance kept0
-      (stF, keptF, maxQ, work) =
+  let (kept0, st0)      = unpackRootToEvolutionState root
+      initQ             = stateQuadrance st0 + stateMatterQuadrance st0
+      (stF, maxQ, work) =
         iterateN steps
-          (\(s, k, mx, wk) =>
-             let (s1, k1, _) = stepDynamicsWithHook minDim (matterLoadSource k) condenseBoundMatter (s, k)
-                 q1          = stateQuadrance s1 + matterResidueQuadrance k1
-                 nMx         = if q1 > mx then q1 else mx
-             in (s1, k1, nMx, wk + stateActiveWork s1))
-          (st0, kept0, initQ, 0)
-  in (packEvolutionStateToRoot keptF stF, initQ, maxQ, work)
+          (\(s, mx, wk) =>
+             let (s1, _) = stepClosedDynamics minDim s
+                 q1      = stateQuadrance s1 + stateMatterQuadrance s1
+                 nMx     = if q1 > mx then q1 else mx
+             in (s1, nMx, wk + stateActiveWork s1))
+          (st0, initQ, 0)
+  in (packEvolutionStateToRoot kept0 stF, initQ, maxQ, work)
 
 ||| Self-bounded parameter-free epoch freeze-out: projects `root` onto its unsigned `RecBox MultisetBit`
 ||| support (`castSupportRecBox`), derives `(yieldBound, stepBudget)` intrinsically via `selfBoundOfRecBox`,
@@ -372,15 +293,13 @@ freezeUniverseEpoch0D root =
       (kept0, st0)      = unpackRootToEvolutionState root
       rawRes            =
         freezeStateStreamWith yBound sBudget
-          (\(st, kept) =>
-             let (st1, kept1, (yS, sS)) =
-                   stepDynamicsWithHook 0 (matterLoadSource kept) condenseBoundMatter (st, kept)
+          (\st =>
+             let (st1, (yS, sS)) = stepClosedDynamics 0 st
              in if yS == 0
                   then if sS == 0 then (StreamDone, 0, 0) else (StreamSkip, 0, sS)
-                  else (StreamYield (st1, kept1), 1, sS))
-          (st0, kept0)
-      (stF, keptF)      = rawRes.residueState
-  in MkSolidifiedStream (packEvolutionStateToRoot keptF stF) rawRes.freezeReason rawRes.streamStats
+                  else (StreamYield st1, 1, sS))
+          st0
+  in MkSolidifiedStream (packEvolutionStateToRoot kept0 rawRes.residueState) rawRes.freezeReason rawRes.streamStats
 
 --------------------------------------------------------------------------------
 -- 4. LINEAR `App1` UNIVERSE OPERATIONS (`Universe = ClosedBox Configuration`)

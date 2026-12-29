@@ -270,11 +270,6 @@ configUnitAxes minDim = unitStencilBox wrapRecBox (baseAxesN minDim)
 -- 3. AFFINE DISPLACEMENTS, SYMMETRIC METRIC MAXELS & CHROMOGEOMETRY
 --------------------------------------------------------------------------------
 
-||| Free monomial generator `x_i` in the polynomial ring `Box BoxInt (Space n) = Z[x_0, ..., x_{n-1}]`.
-public export
-polyVar : {n : Nat} -> Fin n -> Box BoxInt (Space n)
-polyVar i = singletonBox (unitSpace i) (MkBoxInt 1)
-
 ||| Canonical symmetric quadrance nested `Box` of `pol` over any ring `r`:
 ||| diagonal `p(a)` holds `2 * p(a)^2` and off-diagonal `(a, b)` (`a /= b`) holds `u_{ab}^2`.
 public export
@@ -283,30 +278,25 @@ quadranceOf pol =
   let (diagSq, offSq) = partitionDiagOffNested (mapPruneNestedBox (\w => w * w) pol)
   in mapPruneNestedBox (fromInteger 2 *) diagSq <+> offSq
 
-||| Bilinear dot product `u^T g v` evaluated over any nested `Box (Box c k) k`.
+||| Bilinear dot product `u^T g v` evaluated over any nested `Box (Box r k) k` and `MultisetWeight r`.
 public export
-metricDot : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box c k -> Box c k -> c
-metricDot g u v = u <.> actNestedR g v
+metricDot : Ord k => MultisetWeight r => Box (Box r k) k -> Box r k -> Box r k -> r
+metricDot g u v = contractBox u (actNestedR g v)
 
-||| Metric quadrance `Q_g(v) = v^T g v` over any nested `Box (Box c k) k`.
+||| Metric quadrance `Q_g(v) = v^T g v` over any nested `Box (Box r k) k` and `MultisetWeight r`.
 public export
-metricQuadrance : Ord k => MultisetAlgebra c c => Box (Box c k) k -> Box c k -> c
+metricQuadrance : Ord k => MultisetWeight r => Box (Box r k) k -> Box r k -> r
 metricQuadrance g v = metricDot g v v
-
-||| Ring-valued metric quadrance `Q_g(v) = v^T g v` over any `(ZeroGroup r, Num r)`.
-public export
-metricRingQuadrance : (Ord k, ZeroGroup r, Num r) => Box (Box r k) k -> Box r k -> r
-metricRingQuadrance g v = dotRingBox v (actRingNestedR g v)
 
 ||| Coordinate-free Gram nested `Box` `G_{ij} = <v_i, v_j>_g` (`B * g * B^T`) over any basis rows `basisRows`.
 public export
 gramMatrix :
   Ord k =>
   Ord a =>
-  MultisetAlgebra c c =>
-  Box (Box c k) k ->
-  Box (Box c k) a ->
-  Box (Box c a) a
+  MultisetWeight r =>
+  Box (Box r k) k ->
+  Box (Box r k) a ->
+  Box (Box r a) a
 gramMatrix g basisRows =
   composeNested basisRows (composeNested g (transposeNested basisRows))
 

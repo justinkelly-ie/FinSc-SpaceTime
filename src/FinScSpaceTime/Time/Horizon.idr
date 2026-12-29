@@ -40,19 +40,10 @@ public export
 0 prfGohSubTicksFour : FinScSpaceTime.Time.Horizon.gohSubTicks = 4
 prfGohSubTicksFour = Refl
 
-||| First-class constructivist Goh yield bound.
+||| First-class constructivist Goh yield bound (`Nat` capacity alias).
 public export
-record GohBound where
-  constructor MkGohBound
-  boundSteps : Nat
-
-public export
-Eq GohBound where
-  (MkGohBound s1) == (MkGohBound s2) = s1 == s2
-
-public export
-Show GohBound where
-  show (MkGohBound s) = "GohBound(" ++ show s ++ " steps)"
+GohBound : Type
+GohBound = Nat
 
 ||| Uncapped intrinsic self-bound extractor deriving `cap = nnz + S maxDeg` directly
 ||| from a `RecBox c` without requiring an external capacity ceiling.
@@ -64,7 +55,7 @@ selfBoundOfRecBox m =
       cap        = suppNnz stats + S (suppMaxDeg stats)
       ySteps     = gohBoundNat cap
       stepBudget = ySteps + treeBound + suppNnz stats
-  in (MkGohBound ySteps, stepBudget)
+  in (ySteps, stepBudget)
   where
     gohBoundNat : Nat -> Nat
     gohBoundNat Z     = S Z

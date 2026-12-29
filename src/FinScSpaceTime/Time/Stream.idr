@@ -153,7 +153,7 @@ ssSkipsUsed  s = boxToNat (lookupBox (FS (FS (FS FZ))) s.streamStats)
 
 public export
 ssRemYield : SolidifiedStream a -> GohBound
-ssRemYield s = MkGohBound (boxToNat (lookupBox (FS (FS (FS (FS FZ)))) s.streamStats))
+ssRemYield s = boxToNat (lookupBox (FS (FS (FS (FS FZ)))) s.streamStats)
 
 ||| Stateful Streaming Freeze-Out Evaluator over an initial state `initA : a` populated at `t = 0`.
 public export
@@ -164,7 +164,7 @@ freezeStateStreamWith :
   (initA      : a) ->
   SolidifiedStream a
 freezeStateStreamWith yieldBound stepBudget stepFn initA =
-  loop yieldBound.boundSteps stepBudget 0 0 0 0 initA
+  loop yieldBound stepBudget 0 0 0 0 initA
   where
     loop : (yRem, sRem, currTick, yUsed, sUsed, skAcc : Nat) ->
            (acc : a) ->
@@ -208,5 +208,5 @@ freezeStreamWith yieldBound stepBudget combine initAcc (MkStream start at) =
           (ssYieldsUsed r)
           (ssStepsUsed r)
           (ssSkipsUsed r)
-          (ssRemYield r).boundSteps
+          (ssRemYield r)
           (boxToNat (lookupBox (FS (FS (FS (FS (FS FZ))))) r.streamStats)))

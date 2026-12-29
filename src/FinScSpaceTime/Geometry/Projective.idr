@@ -104,6 +104,45 @@ public export
 propGe : Proportion -> Proportion -> Bool
 propGe p1 p2 = propLe p2 p1
 
+||| Total affine `Proportion` constructor mapping `den == 0` safely to `0 : 1`.
+public export
+safeAffineProp : BoxInt -> BoxInt -> Proportion
+safeAffineProp num den = if boxIsZero den then MkProportion 0 1 else MkProportion num den
+
+||| Sterling predicate certifying a finite affine `Proportion` inside `[0, 1]`.
+public export
+isUnitShare : Proportion -> Bool
+isUnitShare p =
+  isAffineRatio p && propGe p (MkProportion 0 1) && propLe p (MkProportion 1 1)
+
+gcdBoxLoop : Nat -> BoxInt -> BoxInt -> BoxInt
+gcdBoxLoop Z       a b = if boxIsZero b && a > 0 then a else 1
+gcdBoxLoop (S rem) a b =
+  if boxIsZero b
+    then (if a <= 0 then 1 else a)
+    else gcdBoxLoop rem b (modBox a b)
+
+||| Normalizes an affine `Proportion` to positive denominator and lowest terms via fueled Euclidean GCD.
+public export
+reduceProportion : Proportion -> Proportion
+reduceProportion p =
+  if not (isAffineRatio p)
+    then MkProportion 0 0
+    else let (n, d) = normAffineSign p
+             g      = gcdBoxLoop 512 (abs n) d
+         in MkProportion (divBox n g) (divBox d g)
+
+public export
+Num Proportion where
+  (+) = addProportion
+  (*) = mulProportion
+  fromInteger n = MkProportion (MkBoxInt n) 1
+
+public export
+Neg Proportion where
+  negate (MkProportion n d) = if boxIsZero d then MkProportion 0 0 else MkProportion (negate n) d
+  (-) = subProportion
+
 ||| Rational spread between vectors `u, v` under any symmetric nested `Box` metric `g`:
 ||| `s_g(u, v) = (Q_g(u) Q_g(v) - (<u, v>_g)^2) / (Q_g(u) * Q_g(v))`.
 public export
@@ -408,14 +447,20 @@ prfGeneralZ2AndCaretLaw = Refl
 public export
 checkProportionFieldOps : Bool
 checkProportionFieldOps =
-  let a = MkProportion 2 3
-      b = MkProportion 4 5
+  let a    = MkProportion 2 3
+      b    = MkProportion 4 5
       zero = MkProportion 0 1
       bad  = MkProportion 0 0
-  in (mulProportion a b == MkProportion 8 15) &&
-     (divProportion (mulProportion a b) b == a) &&
+      red  = reduceProportion (MkProportion (-12) (-18))
+  in ((a * b) == MkProportion 8 15) &&
+     (((a + b) - b) == a) &&
+     ((2 * a) == (a + a)) &&
+     (divProportion (a * b) b == a) &&
+     (red == a) &&
+     (red.propNum == 2) &&
+     (red.propDen == 3) &&
      (divProportion a zero == bad) &&
-     (mulProportion a bad == bad)
+     ((a * bad) == bad)
 
 public export
 0 prfProportionFieldOps : FinScSpaceTime.Geometry.Projective.checkProportionFieldOps = True
