@@ -107,9 +107,9 @@ emergentAxis2 =
 
 public export
 vacGen0, vacGen1, vacGen2 : Box (Box BoxInt Configuration) Configuration
-vacGen0 = canonAxisOp (coupledDipoleGen pairVacKey vacKey0 vacKey1 (twoKeyDiag vacKey0 vacKey1))
-vacGen1 = canonAxisOp (coupledFluxGen pairVacKey (twoKeyDiag vacKey0 vacKey1) (twoKeySkew vacKey0 vacKey1))
-vacGen2 = canonAxisOp (halfCommutatorNested vacGen0 vacGen1)
+vacGen0 = canonAxisOp (fst (coupledQuatUnits pairVacKey vacKey0 vacKey1))
+vacGen1 = canonAxisOp (fst (snd (coupledQuatUnits pairVacKey vacKey0 vacKey1)))
+vacGen2 = canonAxisOp (snd (snd (coupledQuatUnits pairVacKey vacKey0 vacKey1)))
 
 ||| External observer chart mapping `0 -> emergentAxis0`, `1 -> emergentAxis1`, `2 -> emergentAxis2`.
 public export
@@ -163,7 +163,7 @@ unpackEdgeKey m = do
 --------------------------------------------------------------------------------
 
 ||| Uniform operator-algebraic axis excitation from local link operators `(dLink, jLink)` on `b_1`
-||| and active operator-axes `activeAxes` via `coupledDipoleGen`, `coupledFluxGen`, and `halfCommutatorNested`.
+||| and active operator-axes `activeAxes` via `coupledSkewLeft`, `coupledSkewRight`, and `halfCommutatorNested`.
 public export
 nextEmergentAxis :
   (dLink, jLink : Box (Box BoxInt Configuration) Configuration) ->
@@ -174,8 +174,8 @@ nextEmergentAxis dLink jLink activeAxes =
       gs = foldBox (\axK, _, acc => maybe acc (\g => Prelude.(::) g acc) (unpackAxisOp axK)) Prelude.Nil activeAxes
       cands : List (Box (Box BoxInt Configuration) Configuration)
       cands =
-        Prelude.(::) (coupledDipoleGen pairVacKey vacKey0 vacKey1 dLink)
-          (Prelude.(::) (coupledFluxGen pairVacKey dLink jLink)
+        Prelude.(::) (coupledSkewLeft pairVacKey vacKey0 vacKey1 dLink)
+          (Prelude.(::) (coupledSkewRight pairVacKey dLink jLink)
             (commPairs gs gs))
   in firstFresh cands
   where
@@ -453,3 +453,22 @@ public export
   (FinScSpaceTime.Geometry.Affine.isAxisAtom (FinScSpaceTime.Geometry.Affine.axisAtom 0) &&
    not (FinScSpaceTime.Geometry.Affine.isAxisAtom FinScBox.RecBox.emptyRecBox)) = True
 prfOperatorAxisRoundTrip = Refl
+
+||| True iff `pos : Configuration` falls inside the closed `Space n` hyperbox `[lo..hi]` along `axisAtom 0..n-1`.
+public export
+inSpaceBox : {n : Nat} -> (lo, hi : Space n) -> Configuration -> Bool
+inSpaceBox lo hi pos =
+  foldSpaceWithFin
+    (\i, loC, ok =>
+       ok &&
+       let c : SignedCoord
+           c = cast (lookupRecBox (axisAtom (finToNat i)) pos)
+       in c >= loC && c <= indexSpace i hi)
+    True lo
+
+||| Dimension-polymorphic Euclidean quadrance `Q_blue(u, v) = sum_i (v_i - u_i)^2` over `Configuration`.
+public export
+siteEuclideanQuadrance : Configuration -> Configuration -> BoxInt
+siteEuclideanQuadrance u v =
+  let diff = subM v u
+  in diff <.> diff

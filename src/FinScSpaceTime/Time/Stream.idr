@@ -210,3 +210,19 @@ freezeStreamWith yieldBound stepBudget combine initAcc (MkStream start at) =
           (ssSkipsUsed r)
           (ssRemYield r)
           (boxToNat (lookupBox (FS (FS (FS (FS (FS FZ))))) r.streamStats)))
+
+------------------------------------------------------------------------
+-- 4. GOH SPREAD POLYNUMBER FACTOR STREAMS
+------------------------------------------------------------------------
+
+||| Streams irreducible spread polynumber divisor factors `Psi_d(x)` across ticks `d = 1..n`.
+public export
+streamGohDivisorFactors : (n : Nat) -> Stream OpenFuture PolyNumber
+streamGohDivisorFactors n = streamNatBox n (gohDivisorBox n)
+
+||| Freezes `streamGohDivisorFactors n` via Cauchy multiplication (`*`) under `selfBoundOfRecBox (spreadZ n)`.
+public export
+freezeGohSpreadStream : (n : Nat) -> SolidifiedStream PolyNumber
+freezeGohSpreadStream n =
+  let (yBound, sBudget) = selfBoundOfRecBox (spreadZ n)
+  in freezeStreamWith yBound sBudget (*) 1 (streamGohDivisorFactors n)

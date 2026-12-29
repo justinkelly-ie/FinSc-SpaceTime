@@ -31,12 +31,6 @@ export
 updateClosedWith : (s -> s) -> (1 u : ClosedBox s) -> App1 e (ClosedBox s)
 updateClosedWith fn (MkClosedBox s) = App1.pure1 (MkClosedBox (fn s))
 
-||| Compile-time non-interference witness for read-only inspection of a linear state `1 uIn`:
-||| returns `1 uOut`, unrestricted projection `val : out`, and erased `0 same : uOut = uIn`.
-public export
-data PureObservation : {0 a : Type} -> (0 uIn : a) -> (out : Type) -> Type where
-  MkPureObs : (1 uOut : a) -> (val : out) -> (0 same : uOut = uIn) -> PureObservation uIn out
-
 ||| Universal non-perturbing external projection on `ClosedBox s` carrying `0 same : uOut = uIn`.
 export
 observeClosedPure : (s -> out) -> (1 u : ClosedBox s) -> App1 e (PureObservation u out)
@@ -242,11 +236,6 @@ universeTotalQuadrance root =
   let st = rootEvolutionState root
   in stateQuadrance st + stateMatterQuadrance st
 
-||| Rest-mass gravitational load source `2 * (row <.> row)` at `(pos, pos)` for bound-matter residue.
-public export
-matterLoadSource : Configuration -> Box (Box BoxInt Configuration) Configuration
-matterLoadSource = stateMatterLoadSource . rootEvolutionState
-
 ||| All emergent spatial axis atoms active across field polarity, bound-matter sites, and internal axes.
 public export
 rootEmergentAxes : Configuration -> Box BoxInt Configuration
@@ -318,7 +307,7 @@ vacuumSplitRoot0D amp =
   if boxIsZero amp
     then emptyRecBox
     else let dVac = twoKeyDiag vacKey0 vacKey1
-             ax0  = packAxisOp (coupledDipoleGen pairVacKey vacKey0 vacKey1 dVac)
+             ax0  = packAxisOp (coupledSkewLeft pairVacKey vacKey0 vacKey1 dVac)
          in packEvolutionStateToRoot emptyRecBox (seedDipoleSites emptyRecBox (wrapRecBox ax0) amp)
 
 ||| Linear `App1` `0D -> 1D` vacuum split taking only `(amp : BoxInt)` (zero coordinate vectors or `minDim`).
