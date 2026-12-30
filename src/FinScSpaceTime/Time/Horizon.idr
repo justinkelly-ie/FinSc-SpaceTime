@@ -9,17 +9,17 @@ import FinScBox
 -- 1. INTRINSIC `GohBound` DERIVATION & SELF-BOUNDING ON `RecBox c`
 ------------------------------------------------------------------------
 
-||| Full symmetric motion tick (`(alpha^(-1) + 1) * (alpha^(+1) + 1) = alpha^(-1) + 2*alpha^0 + alpha^(+1)`).
+||| Full symmetric 1D motion tick `(x^(-1) + 1) * (x^(+1) + 1) = x^(-1) + 2*x^0 + x^(+1)` in `Box BoxInt SignedCoord`.
 public export
-symmetricMotionTick : RecBox BoxInt
-symmetricMotionTick = (wrapRecBox (scalarKeyRecBox (-1)) + 1) * (wrapRecBox (scalarKeyRecBox 1) + 1)
+symmetricMotionTick : Box BoxInt SignedCoord
+symmetricMotionTick = (singletonBox (NegZ 0) 1 + 1) * (singletonBox (PosZ 0) 1 + 1)
 
 ||| Fundamental binary polarity count (`2`) extracted directly as pure Peano `Nat`
 ||| from the two opposing non-origin poles (`-1` and `+1`) of `symmetricMotionTick`
-||| inside the multiset algebra—zero `integerToNat` / `assert_total`, pure `Refl` reduction.
+||| inside the `Box` algebra—zero `integerToNat` / `assert_total`, pure `Refl` reduction.
 public export
 elementaryPolarityCount : Nat
-elementaryPolarityCount = recBoxNodeCount (filterRecBox (/= emptyRecBox) symmetricMotionTick)
+elementaryPolarityCount = boxNonZeroCount (filterBox (/= ZeroZ) symmetricMotionTick)
 
 ||| Compile-time audit verifying `elementaryPolarityCount` reduces definitionally to `2`.
 public export
@@ -45,21 +45,32 @@ public export
 GohBound : Type
 GohBound = Nat
 
-||| Uncapped intrinsic self-bound extractor deriving `cap = nnz + S maxDeg` directly
-||| from a `RecBox c` without requiring an external capacity ceiling.
+||| Shared intrinsic `(yieldBound, stepBudget)` formula from `(treeHeight, nnz, maxDeg)`.
 public export
-selfBoundOfRecBox : MultisetWeight c => RecBox c -> (GohBound, Nat)
-selfBoundOfRecBox m =
-  let treeBound  = powNatNum elementaryPolarityCount (recBoxTreeHeight m)
-      stats      = collectSupportStats m
-      cap        = suppNnz stats + S (suppMaxDeg stats)
+selfBoundFromStats : (treeH, nnz, maxDeg : Nat) -> (GohBound, Nat)
+selfBoundFromStats treeH nnz maxDeg =
+  let treeBound  = powNatNum elementaryPolarityCount treeH
+      cap        = nnz + S maxDeg
       ySteps     = gohBoundNat cap
-      stepBudget = ySteps + treeBound + suppNnz stats
+      stepBudget = ySteps + treeBound + nnz
   in (ySteps, stepBudget)
   where
     gohBoundNat : Nat -> Nat
     gohBoundNat Z     = S Z
     gohBoundNat (S k) = S k + half k + elementaryPolarityCount
+
+||| Uncapped intrinsic self-bound extractor deriving `cap = nnz + S maxDeg` directly from `RecBox c`.
+public export
+selfBoundOfRecBox : MultisetWeight c => RecBox c -> (GohBound, Nat)
+selfBoundOfRecBox m =
+  let stats = collectSupportStats m
+  in selfBoundFromStats (recBoxTreeHeight m) (suppNnz stats) (suppMaxDeg stats)
+
+||| Uncapped intrinsic self-bound extractor deriving `cap = nnz + S maxDeg` directly from `PolyNumber`.
+public export
+selfBoundOfPoly : PolyNumber -> (GohBound, Nat)
+selfBoundOfPoly p =
+  selfBoundFromStats (boxHeight p) (boxNonZeroCount p) (polyDegree p)
 
 ------------------------------------------------------------------------
 -- 2. TIME HORIZONS OVER THE INTEGER AXIS Z

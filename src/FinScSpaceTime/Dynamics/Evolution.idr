@@ -107,6 +107,21 @@ stateActiveWork : EvolutionState -> Nat
 stateActiveWork st =
   nestedNodeCount (polarityBox st) + nestedNodeCount (loadBox st) + nestedNodeCount (throttleBox st)
 
+||| Extracts and superposes localized bound-matter residue payloads at `targetPos` via `O(log N)` `lookupBox`.
+public export
+stateMatterAt : (targetPos : Configuration) -> EvolutionState -> Configuration
+stateMatterAt targetPos st =
+  foldMapBox (\pay, w => scaleM w pay) (lookupBox targetPos (matterBox st))
+
+||| All emergent spatial axis atoms active across field polarity, bound-matter sites, and internal axes.
+public export
+stateEmergentAxes : EvolutionState -> Box BoxInt Configuration
+stateEmergentAxes st =
+  supportBox
+    (activeAxisAtomsOf 0 (polarityBox st) <+>
+     stateMatterByAxis st <+>
+     foldMapBox (\pos, _ => siteAxisAtoms pos) (matterBox st))
+
 --------------------------------------------------------------------------------
 -- 2. BALANCED ZERO-SUM EXCITATIONS & BOUND DIPOLES (ND OVER `Space n`)
 --------------------------------------------------------------------------------
@@ -121,6 +136,28 @@ public export
 seedDipoleSites : (pPos, pNeg : Configuration) -> (amp : BoxInt) -> EvolutionState
 seedDipoleSites pPos pNeg amp =
   singletonBox FZ (dipolePolarityBox pPos pNeg amp)
+
+||| Pure `0D -> 1D` vacuum split (`0 = +amp - amp`) from `(amp : BoxInt)` alone:
+||| derives primary dipole operator-axis `ax0` from `twoKeyDiag [] [[]]` and separates `+amp` at `[]`, `-amp` at `wrapRecBox ax0`.
+public export
+vacuumSplitState0D : (amp : BoxInt) -> EvolutionState
+vacuumSplitState0D amp =
+  if boxIsZero amp
+    then BoxLeaf
+    else let dVac = twoKeyDiag vacKey0 vacKey1
+             ax0  = packAxisOp (coupledSkewLeft pairVacKey vacKey0 vacKey1 dVac)
+         in seedDipoleSites emptyRecBox (wrapRecBox ax0) amp
+
+||| Splits a balanced `+1` and `-1` bound-matter pair carrying `internal` payload across `posA` and `posB`
+||| (annihilating to `BoxLeaf` when `posA == posB` or `isEmptyRecBox internal`).
+public export
+seedMatterPair : (posA, posB, internal : Configuration) -> EvolutionState
+seedMatterPair posA posB internal =
+  if isEmptyRecBox internal
+    then BoxLeaf
+    else singletonBox (FS (FS (FS FZ)))
+           (subBox (singletonNestedBox posA internal (MkBoxInt 1))
+                   (singletonNestedBox posB internal (MkBoxInt 1)))
 
 ||| Seeds an oscillating bound polarity dipole (`+amp` at `posVec`, `-amp` at `negVec`).
 public export
@@ -481,7 +518,7 @@ checkGohSubTickSpreadZ4 : Bool
 checkGohSubTickSpreadZ4 =
   let MkQuadraticTriple _ b1 r1 = pythGeneratorTriple gohBaseGenerator
       MkQuadraticTriple _ b4 _  = powQuadraticTriple gohSubTicks (pythGeneratorTriple gohBaseGenerator)
-  in (spreadZ gohSubTicks == productRecBox (gohDivisorFactors gohSubTicks)) &&
+  in (spreadZ gohSubTicks == productBox (gohDivisorFactors gohSubTicks)) &&
      (evalHomogPoly gohSubTicks (spreadZ gohSubTicks) (4 * b1 * b1) (r1 * r1) == 4 * b4 * b4)
 
 public export

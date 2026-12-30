@@ -215,9 +215,9 @@ public export
 streamGohDivisorFactors : (n : Nat) -> Stream OpenFuture PolyNumber
 streamGohDivisorFactors n = streamNatBox n (gohDivisorBox n)
 
-||| Freezes `streamGohDivisorFactors n` via Cauchy multiplication (`*`) under `selfBoundOfRecBox (spreadZ n)`.
+||| Freezes `streamGohDivisorFactors n` via Cauchy multiplication (`*`) under `selfBoundOfPoly (spreadZ n)`.
 public export
 freezeGohSpreadStream : (n : Nat) -> SolidifiedStream PolyNumber
 freezeGohSpreadStream n =
-  let (yBound, sBudget) = selfBoundOfRecBox (spreadZ n)
+  let (yBound, sBudget) = selfBoundOfPoly (spreadZ n)
   in freezeStreamWith yBound sBudget (*) 1 (streamGohDivisorFactors n)

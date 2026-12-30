@@ -426,7 +426,7 @@ checkGeneralZ2AndCaretLaw =
       twoKeyCollapse =
         let (dP, oP) = partitionDiagOffNested p2A
         in (dP == filterNestedBox evenF p2A) && (oP == filterNestedBox oddF p2A)
-      x   = polyX
+      x   = wrapRecBox (scalarKeyRecBox 1)
       xIn = scaleChildrenRecBox (-1) x
       sw  = wrapRecBox (scalarKeyRecBox 2) <+> wrapRecBox (scalarKeyRecBox (-3))
       lc0 = lightConeRecBox 3 3

@@ -16,10 +16,10 @@ export
 data ClosedBox : (s : Type) -> Type where
   MkClosedBox : (state : s) -> ClosedBox s
 
-||| The canonical closed `QTT 1` universe handle over `Configuration`.
+||| The canonical closed `QTT 1` universe handle over `EvolutionState`.
 public export
 Universe : Type
-Universe = ClosedBox Configuration
+Universe = ClosedBox EvolutionState
 
 ||| Boots a linear `ClosedBox s` from an initial state.
 export
@@ -43,16 +43,16 @@ export
 closeClosed0D : (1 u : ClosedBox s) -> App1 {u = Any} e s
 closeClosed0D (MkClosedBox s) = App1.pure s
 
-||| Boots the closed Universe cleanly from the 0D vacuum root `[]`.
+||| Boots the closed Universe cleanly from the 0D vacuum state `BoxLeaf`.
 export
 bootUniverse : App1 e Universe
-bootUniverse = bootClosedWith emptyRecBox
+bootUniverse = bootClosedWith BoxLeaf
 
 ||| Linear `App1` `0D -> 1D` vacuum split taking only `(amp : BoxInt)` (zero coordinate vectors or `minDim`).
 export
 splitVacuum0D : (amp : BoxInt) -> (1 u : Universe) -> App1 e Universe
 splitVacuum0D amp =
-  updateClosedWith (\root => root <+> vacuumSplitRoot0D amp)
+  updateClosedWith (<+> vacuumSplitState0D amp)
 
 ||| Splits a balanced `+1` and `-1` bound-matter pair carrying `internal` payload at `posA` and `posB`.
 export
@@ -61,19 +61,18 @@ splitMatterFromVacuum :
   (1 u : Universe) ->
   App1 e Universe
 splitMatterFromVacuum posA posB internal =
-  let delta = balancedDipoleRecBox (mkMatterKey posA internal) (mkMatterKey posB internal)
-  in updateClosedWith (\root => root <+> delta)
+  updateClosedWith (<+> seedMatterPair posA posB internal)
 
-||| Superposes an arbitrary balanced zero-sum `EvolutionState` directly into `root : Configuration`.
+||| Superposes an arbitrary balanced zero-sum `EvolutionState` directly into `Universe`.
 export
 injectUniverseState : EvolutionState -> (1 u : Universe) -> App1 e Universe
 injectUniverseState delta =
-  updateClosedWith (\root => packEvolutionStateToRoot root delta)
+  updateClosedWith (<+> delta)
 
 export
 stepUniverseSteps : (minDim, steps : Nat) -> (1 u : Universe) -> App1 e Universe
 stepUniverseSteps minDim steps =
-  updateClosedWith (stepUniverseStepsRoot minDim steps)
+  updateClosedWith (iterateN steps (fst . stepDynamics minDim))
 
 export
 stepUniverse : (minDim : Nat) -> (1 u : Universe) -> App1 e Universe
@@ -87,4 +86,4 @@ stepUniverse0D = stepUniverseSteps 0 1
 export
 stepUniverseEpoch0D : (1 u : Universe) -> App1 e Universe
 stepUniverseEpoch0D =
-  updateClosedWith (\root => residueState (freezeUniverseEpoch0D root))
+  updateClosedWith (residueState . freezeStateEpoch0D)

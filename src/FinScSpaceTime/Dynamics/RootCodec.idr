@@ -48,7 +48,7 @@ unpackMatterKey : Configuration -> Maybe (Configuration, Configuration)
 unpackMatterKey = extractSignedPair (MkBoxInt 1) (MkBoxInt 2) (MkBoxInt 1) (MkBoxInt (-2))
 
 --------------------------------------------------------------------------------
--- 2. ZERO-TAG ZERO-COPY ROOT CODEC (`EvolutionState <-> Configuration`)
+-- 2. ZERO-TAG ZERO-SUM ROOT CODEC (`EvolutionState <-> Configuration`)
 --------------------------------------------------------------------------------
 
 public export
@@ -107,6 +107,11 @@ packEvolutionStateToRoot kept =
            foldNestedBox (\pos, pay, w, a2 => addAtKeyRecBox (mkMatterKey pos pay) w a2) acc m)
     kept
 
+||| Packs an `EvolutionState` directly into its canonical zero-sum `Configuration` root (`kept = []`).
+public export
+packStateToRoot : EvolutionState -> Configuration
+packStateToRoot = packEvolutionStateToRoot emptyRecBox
+
 ||| Direct single-pass decoder from `root : Configuration` to `(foreignKept, EvolutionState)`
 ||| decoding all 4 channels (polarity/flux, load, throttle, and `mkMatterKey` bound matter) in one traversal.
 public export
@@ -141,12 +146,6 @@ unpackRootToEvolutionState root =
 public export
 rootEvolutionState : Configuration -> EvolutionState
 rootEvolutionState = snd . unpackRootToEvolutionState
-
-||| Extracts and superposes localized bound-matter residue payloads at native site `targetPos` via `O(log N)` `lookupBox`.
-public export
-lookupMatterAt : (targetPos : Configuration) -> Configuration -> Configuration
-lookupMatterAt targetPos root =
-  foldMapBox (\pay, w => scaleM w pay) (lookupBox targetPos (matterBox (rootEvolutionState root)))
 
 ||| Verifies explicitly that every active edge pair, load dipole, and throttle dipole
 ||| inside `root` appears with its canonical opposing partner.
@@ -183,84 +182,20 @@ rootActivePeelWork =
             Nothing => acc + mag * S (fastPeelWorkRecBox k))
     0
 
-||| Sums `abs mult` of localized bound-matter residue grouped by internal axis via `contractLNested`.
+||| Intrinsic support-bounded `0D` cosmological epoch (`selfBoundOfRecBox` on `castSupportRecBox (packStateToRoot st0)`)
+||| evolving directly on `EvolutionState` under `stepDynamics 0` (`1` yield per active tick) with zero final repack.
 public export
-matterResidueByAxis : Configuration -> Box BoxInt Configuration
-matterResidueByAxis = stateMatterByAxis . rootEvolutionState
-
-||| Total rest-mass self-quadrance `2 * (matter <.> matter)` carried by localized bound-matter residue.
-public export
-matterResidueQuadrance : Configuration -> BoxInt
-matterResidueQuadrance = stateMatterQuadrance . rootEvolutionState
-
-||| Total conserved quadrance (`stateQuadrance st + stateMatterQuadrance st`) from a single root unpack.
-public export
-universeTotalQuadrance : Configuration -> BoxInt
-universeTotalQuadrance = stateTotalQuadrance . rootEvolutionState
-
-||| All emergent spatial axis atoms active across field polarity, bound-matter sites, and internal axes.
-public export
-rootEmergentAxes : Configuration -> Box BoxInt Configuration
-rootEmergentAxes root =
-  let st = rootEvolutionState root
-  in supportBox
-       (activeAxisAtomsOf 0 (polarityBox st) <+>
-        stateMatterByAxis st <+>
-        foldMapBox (\pos, _ => siteAxisAtoms pos) (matterBox st))
-
-||| Pure `0D -> 1D` vacuum split (`0 = +amp - amp`) from `(amp : BoxInt)` alone:
-||| derives the primary dipole operator-axis `ax0` from `twoKeyDiag [] [[]]` and separates `+amp` at `[]`, `-amp` at `wrapRecBox ax0`.
-public export
-vacuumSplitRoot0D : (amp : BoxInt) -> Configuration
-vacuumSplitRoot0D amp =
-  if boxIsZero amp
-    then emptyRecBox
-    else let dVac = twoKeyDiag vacKey0 vacKey1
-             ax0  = packAxisOp (coupledSkewLeft pairVacKey vacKey0 vacKey1 dVac)
-         in packEvolutionStateToRoot emptyRecBox (seedDipoleSites emptyRecBox (wrapRecBox ax0) amp)
-
-||| Multi-sweep closed Universe dispatcher unpacking `root` once, running `steps` sweeps on `Fin 4` `EvolutionState`, and repacking once.
-public export
-stepUniverseStepsRoot : (minDim, steps : Nat) -> Configuration -> Configuration
-stepUniverseStepsRoot _      Z     root = root
-stepUniverseStepsRoot minDim steps root =
-  let (kept0, st0) = unpackRootToEvolutionState root
-      stF          = iterateN steps (fst . stepDynamics minDim) st0
-  in packEvolutionStateToRoot kept0 stF
-
-||| Single-unpack multi-sweep runner returning `(finalRoot, initTotalQ, maxTotalQ, accumulatedWork)`.
-public export
-stepUniverseStepsTelRoot : (minDim, steps : Nat) -> Configuration -> (Configuration, BoxInt, BoxInt, Nat)
-stepUniverseStepsTelRoot minDim steps root =
-  let (kept0, st0)      = unpackRootToEvolutionState root
-      initQ             = stateTotalQuadrance st0
-      (stF, maxQ, work) =
-        iterateN steps
-          (\(s, mx, wk) =>
-             let (s1, _) = stepDynamics minDim s
-                 q1      = stateTotalQuadrance s1
-                 nMx     = if q1 > mx then q1 else mx
-             in (s1, nMx, wk + stateActiveWork s1))
-          (st0, initQ, 0)
-  in (packEvolutionStateToRoot kept0 stF, initQ, maxQ, work)
-
-||| Intrinsic support-bounded `0D` cosmological epoch (`selfBoundOfRecBox` on `castSupportRecBox root`)
-||| unpacking once, evolving under `stepDynamics 0` (`1` yield per active tick), and repacking once.
-public export
-freezeUniverseEpoch0D : Configuration -> SolidifiedStream Configuration
-freezeUniverseEpoch0D root =
-  let supp              = the (RecBox MultisetBit) (castSupportRecBox root)
+freezeStateEpoch0D : EvolutionState -> SolidifiedStream EvolutionState
+freezeStateEpoch0D st0 =
+  let supp              = the (RecBox MultisetBit) (castSupportRecBox (packStateToRoot st0))
       (yBound, sBudget) = selfBoundOfRecBox supp
-      (kept0, st0)      = unpackRootToEvolutionState root
-      rawRes            =
-        freezeStateStreamWith yBound sBudget
-          (\st =>
-             let (st1, (yS, sS)) = stepDynamics 0 st
-             in if yS == 0
-                  then if sS == 0 then (StreamDone, 0, 0) else (StreamSkip, 0, sS)
-                  else (StreamYield st1, 1, sS))
-          st0
-  in (packEvolutionStateToRoot kept0 (residueState rawRes), freezeReason rawRes, streamStats rawRes)
+  in freezeStateStreamWith yBound sBudget
+       (\st =>
+          let (st1, (yS, sS)) = stepDynamics 0 st
+          in if yS == 0
+               then if sS == 0 then (StreamDone, 0, 0) else (StreamSkip, 0, sS)
+               else (StreamYield st1, 1, sS))
+       st0
 
 --------------------------------------------------------------------------------
 -- 3. COMPILE-TIME QTT 0 DISJOINT-COMPONENT & ZERO-SUM THEOREMS
@@ -277,7 +212,7 @@ checkTagFreePackUnpackRoundTrip =
       thrB  = setMirroredEdge id p0 p1 (MkBoxInt 11) BoxLeaf <+>
               setMirroredEdge id p0 (mkRecBoxCoord [0, 1, 1]) (MkBoxInt (-23)) BoxLeaf
       st0   = mkEvolutionState (polarityBox actDp <+> edgeF) loadB thrB
-      root0 = packEvolutionStateToRoot emptyRecBox st0
+      root0 = packStateToRoot st0
       st1   = rootEvolutionState root0
   in (totalMassRecBox root0 == 0) &&
      verifyRootBalancedDipoles root0 &&
@@ -311,11 +246,11 @@ public export
        kM  = mkMatterKey pos sampleUnitPairRecBox
    in (unpackSignedWrapKey 1 kL == Just sampleUnitPairRecBox) &&
       (unpackSignedWrapKey (-1) kT == Just sampleUnitPairRecBox) &&
-      (lookupMatterAt pos (wrapRecBox kM) == sampleUnitPairRecBox)) = True
+      (stateMatterAt pos (rootEvolutionState (wrapRecBox kM)) == sampleUnitPairRecBox)) = True
 prfLoadThrottleMatterRoundTrips = Refl
 
 public export
 0 prfTagFreeActiveVertexZeroSum :
-  (let root0 = packEvolutionStateToRoot emptyRecBox (seedBoundDipole [0, 0] [0, 1] 10)
+  (let root0 = packStateToRoot (seedBoundDipole [0, 0] [0, 1] 10)
    in totalMassRecBox root0 == 0) = True
 prfTagFreeActiveVertexZeroSum = Refl
