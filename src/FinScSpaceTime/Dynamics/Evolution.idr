@@ -61,6 +61,11 @@ public export
 stateMatterQuadrance : EvolutionState -> BoxInt
 stateMatterQuadrance st = 2 * (matterBox st <.> matterBox st)
 
+||| Total conserved quadrance (`stateQuadrance st + stateMatterQuadrance st`) across active field and bound matter.
+public export
+stateTotalQuadrance : EvolutionState -> BoxInt
+stateTotalQuadrance st = stateQuadrance st + stateMatterQuadrance st
+
 ||| Bound-matter L1 residue magnitudes grouped by internal operator-axis (`contractLNested`).
 public export
 stateMatterByAxis : EvolutionState -> Box BoxInt Configuration
@@ -344,13 +349,13 @@ condenseBoundMatter axKey posA posB pol0 mat0 =
 stepDynamicsLink :
   (baseTriple, fullTriple : QuadraticTriple) ->
   (nextDualSweep, nextDipSweep, nextCommSweep : Maybe Configuration) ->
-  (condenseClosedSweep : Bool) ->
+  (isClosedSweep : Bool) ->
   (retLoad : Box (Box BoxInt Configuration) Configuration) ->
   (axKey, posA, posB : Configuration) ->
   (pA, pB, uOld : BoxInt) ->
   (Box (Box BoxInt Configuration) Configuration, Box (Box BoxInt Configuration) Configuration, Box (Box BoxInt Configuration) Configuration, Nat, Nat) ->
   (Box (Box BoxInt Configuration) Configuration, Box (Box BoxInt Configuration) Configuration, Box (Box BoxInt Configuration) Configuration, Nat, Nat)
-stepDynamicsLink baseTriple fullTriple nextDualSweep nextDipSweep nextCommSweep condenseClosedSweep retLoad axKey posA posB pA pB uOld (polA, thrA, matA, yA, sA) =
+stepDynamicsLink baseTriple fullTriple nextDualSweep nextDipSweep nextCommSweep isClosedSweep retLoad axKey posA posB pA pB uOld (polA, thrA, matA, yA, sA) =
   let qLink = 2 * (pA * pA + pB * pB) + uOld * uOld
       cost  = mutualBondLoad retLoad posA posB
       bal   = lookupNestedBox posA posB thrA
@@ -371,7 +376,7 @@ stepDynamicsLink baseTriple fullTriple nextDualSweep nextDipSweep nextCommSweep 
                           pol1a     = applyOrthoRedirect qtSkip posA stepOrtho pol1
                       in (applyOrthoRedirect qtSkip posB stepOrtho pol1a, matA)
                     Nothing =>
-                      if condenseClosedSweep
+                      if isClosedSweep
                         then condenseBoundMatter axKey posA posB pol1 matA
                         else (pol1, matA)
           else (pol1, matA)
@@ -381,14 +386,13 @@ stepDynamicsLink baseTriple fullTriple nextDualSweep nextDipSweep nextCommSweep 
 ||| - `m = gohBaseGenerator` (`8`), `subTicks = gohSubTicks` (`4`, `2^2`)
 ||| - Retarded load propagated via `1 / (2D + 1)` simplex average (`stepRetardedLoadBox`) + `stateMatterLoadSource`
 ||| - Mutual interior pacing `mutualBondLoad retLoad posA posB` vs `qLink = 2*(pA^2 + pB^2) + u^2`
-||| - Uniform operator-algebraic axis emergence (`nextEmergentAxis`) closing via `isAxisAlgebraClosed`
+||| - Uniform operator-algebraic axis emergence (`nextEmergentAxis`) closing via `isAxisAlgebraClosed` into exothermic `condenseBoundMatter`
 export
-stepDynamicsMode :
-  (condenseClosed : Bool) ->
+stepDynamics :
   (minDim : Nat) ->
   EvolutionState ->
   (EvolutionState, (Nat, Nat))
-stepDynamicsMode condenseClosed minDim st =
+stepDynamics minDim st =
   if isZero st
     then (st, (0, 0))
     else
@@ -411,24 +415,9 @@ stepDynamicsMode condenseClosed minDim st =
           getPol        : (Box (Box BoxInt Configuration) Configuration, Box (Box BoxInt Configuration) Configuration, Box (Box BoxInt Configuration) Configuration, Nat, Nat) -> Box (Box BoxInt Configuration) Configuration
           getPol (p, _, _, _, _) = p
       in case sweepCheckerboard axesBox getPol
-                (stepDynamicsLink baseTriple fullTriple nextDualSweep nextDipSweep nextCommSweep (condenseClosed && isClosedSweep) retLoad)
+                (stepDynamicsLink baseTriple fullTriple nextDualSweep nextDipSweep nextCommSweep isClosedSweep retLoad)
                 (pol0, thr0, mat0, 0, 0) of
            (polF, thrF, matF, yF, sF) => (mkFullEvolutionState polF newLoad thrF matF, (yF, sF))
-
-||| Evaluates one closed-horizon universal evolution step (with exothermic bound-matter condensation once `3+1D` closes).
-export
-stepClosedDynamics : (minDim : Nat) -> EvolutionState -> (EvolutionState, (Nat, Nat))
-stepClosedDynamics = stepDynamicsMode True
-
-||| Evaluates one blind universal evolution step.
-export
-stepDynamics : (minDim : Nat) -> EvolutionState -> (EvolutionState, (Nat, Nat))
-stepDynamics = stepDynamicsMode False
-
-||| Evaluates `steps` consecutive blind universal evolution sweeps over `EvolutionState`.
-export
-stepDynamicsSteps : (minDim, steps : Nat) -> EvolutionState -> EvolutionState
-stepDynamicsSteps minDim steps = iterateN steps (fst . stepDynamics minDim)
 
 ||| Single streaming step over `EvolutionState` charging `GohBound` only on `StreamYield`.
 export

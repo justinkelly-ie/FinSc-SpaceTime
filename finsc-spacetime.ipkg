@@ -14,5 +14,6 @@ modules = FinScSpaceTime.Time.Horizon
         , FinScSpaceTime.Geometry.Affine
         , FinScSpaceTime.Geometry.Projective
         , FinScSpaceTime.Dynamics.Evolution
+        , FinScSpaceTime.Dynamics.RootCodec
         , FinScSpaceTime.Dynamics.Universe
         , FinScSpaceTime

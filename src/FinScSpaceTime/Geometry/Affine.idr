@@ -128,13 +128,6 @@ axisAtomIndex k =
   else if k == emergentAxis2 then Just 3
   else Nothing
 
-public export
-atomToFin : {n : Nat} -> Configuration -> Maybe (Fin n)
-atomToFin k =
-  case axisAtomIndex k of
-    Just i  => natToFin (minus i 1) n
-    Nothing => Nothing
-
 ||| True iff every key in `m` is an emergent spatial operator-axis (`isAxisAtom k`).
 public export
 isSiteKey : Configuration -> Bool

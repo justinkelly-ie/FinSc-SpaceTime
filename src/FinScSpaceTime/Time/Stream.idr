@@ -123,37 +123,33 @@ mkStreamStats : (tick, yields, steps, skips, remYield, remSteps : Nat) -> Stream
 mkStreamStats tk ys st sk ry rs =
   fromSeqBox {n = 6} [cast tk, cast ys, cast st, cast sk, cast ry, cast rs]
 
-||| Certified static residue produced when a dynamic `Stream` exhausts its bound or completes.
+||| Certified static residue `(residueState, freezeReason, streamStats)` produced when a `Stream` halts.
+||| Inherits structural `Eq`, `Ord`, and `Show` directly from the 3-tuple.
 public export
-record SolidifiedStream (a : Type) where
-  constructor MkSolidifiedStream
-  residueState : a
-  freezeReason : StreamFreezeReason
-  streamStats  : StreamStats
+SolidifiedStream : Type -> Type
+SolidifiedStream a = (a, StreamFreezeReason, StreamStats)
 
 public export
-Eq a => Eq (SolidifiedStream a) where
-  s1 == s2 =
-    s1.residueState == s2.residueState &&
-    s1.freezeReason == s2.freezeReason &&
-    s1.streamStats == s2.streamStats
+residueState : SolidifiedStream a -> a
+residueState (st, _, _) = st
 
 public export
-Show a => Show (SolidifiedStream a) where
-  show s =
-    "SolidifiedStream(state=" ++ show s.residueState ++
-    ", reason=" ++ show s.freezeReason ++
-    ", stats=" ++ show s.streamStats ++ ")"
+freezeReason : SolidifiedStream a -> StreamFreezeReason
+freezeReason (_, rsn, _) = rsn
+
+public export
+streamStats : SolidifiedStream a -> StreamStats
+streamStats (_, _, sts) = sts
 
 public export
 ssYieldsUsed, ssStepsUsed, ssSkipsUsed : SolidifiedStream a -> Nat
-ssYieldsUsed s = boxToNat (lookupBox (FS FZ) s.streamStats)
-ssStepsUsed  s = boxToNat (lookupBox (FS (FS FZ)) s.streamStats)
-ssSkipsUsed  s = boxToNat (lookupBox (FS (FS (FS FZ))) s.streamStats)
+ssYieldsUsed s = boxToNat (lookupBox (FS FZ) (streamStats s))
+ssStepsUsed  s = boxToNat (lookupBox (FS (FS FZ)) (streamStats s))
+ssSkipsUsed  s = boxToNat (lookupBox (FS (FS (FS FZ))) (streamStats s))
 
 public export
 ssRemYield : SolidifiedStream a -> GohBound
-ssRemYield s = boxToNat (lookupBox (FS (FS (FS (FS FZ)))) s.streamStats)
+ssRemYield s = boxToNat (lookupBox (FS (FS (FS (FS FZ)))) (streamStats s))
 
 ||| Stateful Streaming Freeze-Out Evaluator over an initial state `initA : a` populated at `t = 0`.
 public export
@@ -170,16 +166,16 @@ freezeStateStreamWith yieldBound stepBudget stepFn initA =
            (acc : a) ->
            SolidifiedStream a
     loop yRem Z currTick yUsed sUsed skAcc acc =
-      MkSolidifiedStream acc StepHorizonReached (mkStreamStats currTick yUsed sUsed skAcc yRem 0)
+      (acc, StepHorizonReached, mkStreamStats currTick yUsed sUsed skAcc yRem 0)
     loop yRem (S sRem) currTick yUsed sUsed skAcc acc =
       case stepFn acc of
         (StreamDone, _, sk) =>
-          MkSolidifiedStream acc NaturalCompletion (mkStreamStats currTick yUsed sUsed (skAcc + sk) yRem (S sRem))
+          (acc, NaturalCompletion, mkStreamStats currTick yUsed sUsed (skAcc + sk) yRem (S sRem))
         (StreamSkip, _, sk) =>
           loop yRem sRem (S currTick) yUsed (S sUsed) (skAcc + sk) acc
         (StreamYield nxt, yCost, sk) =>
           if yRem < yCost
-            then MkSolidifiedStream acc YieldExhausted (mkStreamStats currTick yUsed sUsed skAcc yRem (S sRem))
+            then (acc, YieldExhausted, mkStreamStats currTick yUsed sUsed skAcc yRem (S sRem))
             else loop (minus yRem yCost) sRem (S currTick) (yUsed + yCost) (S sUsed) (skAcc + sk) nxt
 
 ||| Decoupled Yield/Step Freeze-Out Evaluator over any `Stream t a`.
@@ -200,16 +196,15 @@ freezeStreamWith yieldBound stepBudget combine initAcc (MkStream start at) =
                  StreamSkip       => (StreamYield (S tk, acc), 0, 1)
                  StreamYield term => (StreamYield (S tk, combine term acc), 1, 0))
             (start, initAcc)
-  in MkSolidifiedStream
-       (snd r.residueState)
-       r.freezeReason
-       (mkStreamStats
-          (fst r.residueState)
-          (ssYieldsUsed r)
-          (ssStepsUsed r)
-          (ssSkipsUsed r)
-          (ssRemYield r)
-          (boxToNat (lookupBox (FS (FS (FS (FS (FS FZ))))) r.streamStats)))
+  in ( snd (residueState r)
+     , freezeReason r
+     , mkStreamStats
+         (fst (residueState r))
+         (ssYieldsUsed r)
+         (ssStepsUsed r)
+         (ssSkipsUsed r)
+         (ssRemYield r)
+         (boxToNat (lookupBox (FS (FS (FS (FS (FS FZ))))) (streamStats r))) )
 
 ------------------------------------------------------------------------
 -- 4. GOH SPREAD POLYNUMBER FACTOR STREAMS
